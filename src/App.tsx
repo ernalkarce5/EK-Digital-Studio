@@ -8,6 +8,7 @@ import { AuthProvider } from '@/contexts/AuthContext';
 import { PublicLayout } from '@/components/layout/PublicLayout';
 import { BrandLoader } from '@/components/common/BrandLoader';
 import { hideSplash } from '@/lib/brand';
+import { removeStaleStructuredData } from '@/components/common/Seo';
 import HomePage from '@/pages/Home/HomePage';
 import NotFoundPage from '@/pages/NotFound/NotFoundPage';
 
@@ -121,6 +122,10 @@ const router = createBrowserRouter([
     ],
   },
 ]);
+
+// The structured data in the static HTML describes the page it was generated for: remove it as
+// soon as the app navigates to any other route (public, admin, moderator or questionnaire).
+router.subscribe((state) => removeStaleStructuredData(state.location.pathname));
 
 export default function App() {
   // React has rendered: fade out the static splash from index.html.

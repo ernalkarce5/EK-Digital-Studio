@@ -9,6 +9,8 @@
 //   _redirects               public/_redirects + one rewrite per generated page
 //   robots.txt               Sitemap: line made absolute (the sitemap itself is a function)
 //
+// Public pages also carry their JSON-LD structured data (src/lib/seo.ts); the 404 page and the
+// app shell never do.
 // Every value comes from src/lib/seo.ts (the same builder the runtime <Seo /> uses) and from
 // the same public data the pages display, read with the public anon key (RLS: published only).
 // React replaces the fallback content when it starts (createRoot), so nothing is hydrated.
@@ -19,15 +21,21 @@ import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
   aboutDescription,
+  aboutJsonLd,
   buildMeta,
   DEFAULT_SEO_SETTINGS,
   escapeHtml,
+  homeJsonLd,
   MAIN_NAV,
   mediaPublicUrl,
   PAGE_SEO,
   privacyDescription,
+  projectJsonLd,
   PUBLIC_ROUTES,
   renderHeadTags,
+  renderJsonLd,
+  servicesJsonLd,
+  socialProfileUrls,
 } from '../src/lib/seo.ts';
 
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -41,8 +49,8 @@ function stripHeadMeta(html) {
     .replace(/[ \t]*<!-- \S+ is replaced at build time with VITE_SITE_URL[^>]*-->\s*\n?/, '');
 }
 
-function page(template, meta, bodyHtml) {
-  const head = `  ${renderHeadTags(meta)}\n    <noscript><style>#ek-splash{display:none}</style></noscript>\n  </head>`;
+function page(template, meta, bodyHtml, jsonLd = '') {
+  const head = `  ${renderHeadTags(meta)}${jsonLd ? `\n    ${jsonLd}` : ''}\n    <noscript><style>#ek-splash{display:none}</style></noscript>\n  </head>`;
   return stripHeadMeta(template)
     .replace('</head>', head)
     .replace('<div id="root"></div>', `<div id="root">${bodyHtml}</div>`);
@@ -67,6 +75,31 @@ export function buildSite({ template, data, origin, supabaseUrl = '', bucket = '
   const name = profile?.full_name || s.website_name;
   const projects = (data.projects ?? []).filter((x) => x.status === undefined || x.status === 'published').filter((x) => SLUG.test(x.slug));
   const services = data.services ?? [];
+
+  // Structured data context: only public Site Settings and the public profile. The social links in
+  // Site Settings are the founder's personal profiles, so they belong to the Person (sameAs).
+  // No phone or WhatsApp number, no address.
+  const ld = {
+    origin,
+    studioName: studio,
+    websiteName: s.website_name,
+    description: s.description,
+    logoUrl: media(s.logo_path),
+    email: s.contact_email ?? null,
+    person: {
+      name,
+      jobTitle: profile?.professional_title || s.tagline,
+      description: profile?.short_intro || null,
+      imageUrl: media(profile?.avatar_path),
+      knowsAbout: Array.isArray(profile?.technologies) ? profile.technologies : [],
+      sameAs: socialProfileUrls(s.social_links),
+    },
+  };
+  const jsonLd = {
+    home: renderJsonLd(homeJsonLd(ld), '/'),
+    about: renderJsonLd(aboutJsonLd(ld), '/about'),
+    services: renderJsonLd(servicesJsonLd(ld, services.map((x) => ({ slug: x.slug, title: x.title, summary: x.summary }))), '/services'),
+  };
 
   const files = {};
   const rewrites = [];
@@ -102,7 +135,7 @@ export function buildSite({ template, data, origin, supabaseUrl = '', bucket = '
 
   for (const r of PUBLIC_ROUTES) {
     const file = r.key === 'home' ? 'index.html' : `_seo/${r.key}.html`;
-    add(r.path, file, page(template, metas[r.key], shell(studio, bodies[r.key])));
+    add(r.path, file, page(template, metas[r.key], shell(studio, bodies[r.key]), jsonLd[r.key] ?? ''));
   }
   for (const x of projects) {
     const body =
@@ -110,7 +143,17 @@ export function buildSite({ template, data, origin, supabaseUrl = '', bucket = '
       (x.technologies?.length ? `<ul>${x.technologies.map((t) => `<li>${escapeHtml(t)}</li>`).join('')}</ul>` : '') +
       `<p><a href="/projects">All projects</a></p></article>`;
     const m = meta({ path: `/projects/${x.slug}`, title: x.title, description: x.short_description, image: media(x.cover_image_path), type: 'article' });
-    add(`/projects/${x.slug}`, `_seo/projects/${x.slug}.html`, page(template, m, shell(studio, body)));
+    const structured = projectJsonLd(ld, {
+      slug: x.slug,
+      title: x.title,
+      shortDescription: x.short_description,
+      imageUrl: media(x.cover_image_path),
+      publishedAt: x.published_at,
+      category: x.category?.name ?? null,
+      technologies: x.technologies,
+      projectType: x.project_type,
+    });
+    add(`/projects/${x.slug}`, `_seo/projects/${x.slug}.html`, page(template, m, shell(studio, body), renderJsonLd(structured, `/projects/${x.slug}`)));
   }
 
   // 404 (status set by Netlify); the app boots and renders its own not-found page.
@@ -139,9 +182,9 @@ async function fetchPublicData(supabaseUrl, anonKey) {
   };
   const [settings, profiles, projects, services] = await Promise.all([
     get('site_settings?select=*&id=eq.1'),
-    get('profiles?select=full_name,professional_title,short_intro,avatar_path,updated_at&is_public=eq.true&limit=1'),
-    get('projects?select=slug,title,short_description,cover_image_path,technologies,status,updated_at&status=eq.published&order=display_order.asc,published_at.desc'),
-    get('services?select=title,summary,display_order,updated_at&is_published=eq.true&order=display_order.asc'),
+    get('profiles?select=full_name,professional_title,short_intro,avatar_path,technologies,updated_at&is_public=eq.true&limit=1'),
+    get('projects?select=slug,title,short_description,cover_image_path,technologies,project_type,published_at,status,updated_at,category:categories(name)&status=eq.published&order=display_order.asc,published_at.desc'),
+    get('services?select=slug,title,summary,display_order,updated_at&is_published=eq.true&order=display_order.asc'),
   ]);
   return { settings: settings[0] ?? null, profile: profiles[0] ?? null, projects, services };
 }

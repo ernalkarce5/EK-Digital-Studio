@@ -33,16 +33,31 @@ const assert = (cond, msg) => {
 
 // ── Fixtures ────────────────────────────────────────────────────────
 const TEMPLATE = readFileSync(join(root, 'index.html'), 'utf8').replaceAll('__SITE_URL__', ORIGIN);
+const PHONE = '+38761000111';
+const WHATSAPP = '38761000222';
 const DATA = {
-  settings: { ...seo.DEFAULT_SEO_SETTINGS, updated_at: '2026-11-30T10:00:00Z' },
-  profile: { full_name: 'Ernal Karce', professional_title: 'Web Developer', short_intro: 'I build websites.', avatar_path: 'profile/me.png', updated_at: '2026-11-29T10:00:00Z' },
+  settings: {
+    ...seo.DEFAULT_SEO_SETTINGS,
+    updated_at: '2026-11-30T10:00:00Z',
+    logo_path: 'brand/logo.webp',
+    contact_email: 'hello@example.com',
+    contact_phone: PHONE,
+    whatsapp_number: WHATSAPP,
+    location: 'Somewhere 1, 71000 City',
+    // Personal profiles: two valid, one script URL, one insecure, one unknown key.
+    social_links: { github: 'https://github.com/example', linkedin: 'https://www.linkedin.com/in/example', x: 'javascript:alert(1)', instagram: 'http://instagram.com/example', myspace: 'https://myspace.example/x' },
+  },
+  profile: { full_name: 'Ernal Karce', professional_title: 'Web Developer', short_intro: 'I build websites.', avatar_path: 'profile/me.png', technologies: ['React', 'TypeScript', 'React', ' '], updated_at: '2026-11-29T10:00:00Z' },
   projects: [
-    { slug: 'harbor-apartments', title: 'Harbor <Apartments>', short_description: 'Booking site & calendar.', cover_image_path: 'projects/a/cover.webp', technologies: ['React'], status: 'published', updated_at: '2026-11-28T09:00:00Z' },
-    { slug: 'studio-barber', title: 'Studio Barber', short_description: 'Barber "site".', cover_image_path: null, technologies: [], status: 'published', updated_at: '2026-11-20T09:00:00Z' },
-    { slug: 'secret-draft', title: 'SECRET DRAFT', short_description: 'Not public', status: 'draft', updated_at: '2026-11-30T09:00:00Z' },
+    { slug: 'harbor-apartments', title: 'Harbor <Apartments>', short_description: 'Booking site & calendar.', cover_image_path: 'projects/a/cover.webp', technologies: ['React'], project_type: 'demo', published_at: '2026-11-27T08:00:00Z', category: { name: 'Hospitality' }, live_demo_url: 'https://demo.example.com', status: 'published', updated_at: '2026-11-28T09:00:00Z' },
+    { slug: 'studio-barber', title: 'Studio Barber', short_description: 'Barber "site".', cover_image_path: null, technologies: [], project_type: 'client', published_at: '2026-11-19T08:00:00Z', category: null, status: 'published', updated_at: '2026-11-20T09:00:00Z' },
+    { slug: 'secret-draft', title: 'SECRET DRAFT', short_description: 'Not public', project_type: 'client', status: 'draft', updated_at: '2026-11-30T09:00:00Z' },
     { slug: '../../etc/passwd', title: 'Traversal', short_description: 'x', status: 'published' },
   ],
-  services: [{ title: 'Website Design', summary: 'Design that fits.', updated_at: '2026-11-25T09:00:00Z' }],
+  services: [
+    { slug: 'website-design', title: 'Website Design', summary: 'Design that fits.', updated_at: '2026-11-25T09:00:00Z' },
+    { slug: 'custom-web-apps', title: 'Apps </script><script>alert(1)</script> <!--', summary: 'Tailored & "safe".', updated_at: '2026-11-24T09:00:00Z' },
+  ],
 };
 const site = buildSite({ template: TEMPLATE, data: DATA, origin: ORIGIN, supabaseUrl: 'https://abc.supabase.co', bucket: 'media' });
 const files = site.files;
@@ -150,11 +165,15 @@ await test('404.html is noindex without canonical; app.html is the untouched, no
   assert(shell.includes('<script type="module"'), 'shell keeps the app script');
   assert(shell.replace('    <meta name="robots" content="noindex, nofollow" />\n', '') === TEMPLATE, 'shell differs from the template beyond the robots tag');
 });
-await test('generated pages hide the splash without JavaScript; CSP-safe (no inline scripts)', () => {
+await test('generated pages hide the splash without JavaScript; CSP-safe (no inline executable scripts)', () => {
   for (const f of [...pageFiles, '404.html']) {
     assert(files[f].includes('<noscript><style>#ek-splash{display:none}</style></noscript>'), `${f}: no-JS splash`);
-    const inline = (files[f].match(/<script(?![^>]*\bsrc=)[^>]*>/g) ?? []).length;
-    assert(inline === 0, `${f}: ${inline} inline script(s)`);
+    const inline = files[f].match(/<script(?![^>]*\bsrc=)[^>]*>/g) ?? [];
+    // The only inline <script> allowed is one JSON-LD data block (never executed, so the CSP's
+    // script-src 'self' still blocks every inline script).
+    const executable = inline.filter((t) => !/^<script type="application\/ld\+json" data-seo-path="[^"]*">$/.test(t));
+    assert(executable.length === 0, `${f}: inline executable script(s): ${executable.join(' ')}`);
+    assert(inline.length <= 1, `${f}: ${inline.length} JSON-LD blocks`);
   }
 });
 await test('no private routes, questionnaire tokens, keys or admin links in any generated file', () => {
@@ -167,6 +186,215 @@ await test('redirect rewrites: one per generated page (except home), pointing at
     assert(site.rewrites.includes(`${url}  /${f}  200`), `missing rewrite for ${f}`);
   }
   assert(site.rewrites.length === pageFiles.length - 1, `rewrites: ${site.rewrites.length}`);
+});
+
+// ── Structured data (JSON-LD) ───────────────────────────────────────
+console.log('\nStructured data (JSON-LD)');
+const LD_RE = /<script type="application\/ld\+json" data-seo-path="([^"]*)">([\s\S]*?)<\/script>/g;
+/** Every JSON-LD block of a page: { path, raw, data } (data = parsed JSON). */
+const ldBlocks = (html) => [...html.matchAll(LD_RE)].map((m) => ({ path: m[1], raw: m[2], data: JSON.parse(m[2]) }));
+const nodesOf = (html) => ldBlocks(html).flatMap((b) => b.data['@graph']);
+
+// Schema.org vocabulary actually used: an allowlist, so nothing irrelevant or invented slips in.
+const ALLOWED = {
+  WebSite: ['@type', '@id', 'url', 'name', 'alternateName', 'inLanguage', 'publisher'],
+  Organization: ['@type', '@id', 'name', 'url', 'logo', 'description', 'email', 'founder'],
+  Person: ['@type', '@id', 'name', 'url', 'jobTitle', 'description', 'image', 'knowsAbout', 'sameAs', 'worksFor'],
+  Service: ['@type', '@id', 'url', 'name', 'description', 'provider'],
+  CreativeWork: ['@type', '@id', 'url', 'name', 'description', 'image', 'datePublished', 'genre', 'keywords', 'disambiguatingDescription', 'creator'],
+  BreadcrumbList: ['@type', '@id', 'itemListElement'],
+};
+const STUB_KEYS = new Set(['@type', '@id', 'name', 'url']);
+const FORBIDDEN = ['address', 'telephone', 'faxNumber', 'contactPoint', 'aggregateRating', 'review', 'offers', 'price', 'priceRange', 'award', 'legalName', 'foundingDate', 'sponsor', 'funder', 'sourceOrganization', 'potentialAction'];
+const ENTITY_PAGES = { 'index.html': '/', '_seo/about.html': '/about', '_seo/services.html': '/services' };
+const PLAIN_PAGES = ['_seo/projects.html', '_seo/process.html', '_seo/contact.html', '_seo/privacy.html'];
+
+/** Structural validation of one page's JSON-LD; returns a list of problems. */
+function validateLd(file, html, origin, { phone, whatsapp } = {}) {
+  const errors = [];
+  const blocks = ldBlocks(html);
+  for (const b of blocks) {
+    if (b.data['@context'] !== 'https://schema.org') errors.push(`${file}: @context ${b.data['@context']}`);
+    if (!Array.isArray(b.data['@graph']) || !b.data['@graph'].length) errors.push(`${file}: no @graph`);
+    if (/[<>&\u2028\u2029]/.test(b.raw)) errors.push(`${file}: unescaped <, >, & or line separator in the script body`);
+    if (b.path !== seo.normalizePath(b.path)) errors.push(`${file}: data-seo-path not normalised`);
+  }
+  const nodes = blocks.flatMap((b) => b.data['@graph'] ?? []);
+  const ids = new Set(nodes.map((n) => n['@id']).filter(Boolean));
+  const walk = (v, where) => {
+    if (Array.isArray(v)) return v.forEach((x, i) => walk(x, `${where}[${i}]`));
+    if (v && typeof v === 'object') {
+      const keys = Object.keys(v);
+      if (keys.length === 1 && keys[0] === '@id' && !ids.has(v['@id'])) errors.push(`${file}: unresolved reference ${v['@id']} at ${where}`);
+      for (const [k, x] of Object.entries(v)) {
+        if (FORBIDDEN.includes(k)) errors.push(`${file}: forbidden property ${k}`);
+        if (x === null || x === '' || (Array.isArray(x) && !x.length)) errors.push(`${file}: empty ${where}.${k}`);
+        walk(x, `${where}.${k}`);
+      }
+    } else if (typeof v === 'string') {
+      if (/^\s*(javascript|data|vbscript):/i.test(v)) errors.push(`${file}: script URL at ${where}`);
+      if ((phone && v.includes(phone)) || (whatsapp && v.includes(whatsapp))) errors.push(`${file}: phone/WhatsApp number at ${where}`);
+    }
+  };
+  for (const n of nodes) {
+    const type = n['@type'];
+    if (!ALLOWED[type]) {
+      errors.push(`${file}: unexpected @type ${type}`);
+      continue;
+    }
+    for (const k of Object.keys(n)) if (!ALLOWED[type].includes(k)) errors.push(`${file}: ${type}.${k} not allowed`);
+    if (n['@id'] && !n['@id'].startsWith(`${origin}/`)) errors.push(`${file}: @id off-origin ${n['@id']}`);
+    if (n.url && !(n.url === `${origin}/` || (n.url.startsWith(`${origin}/`) && !n.url.split('#')[0].endsWith('/')))) errors.push(`${file}: url ${n.url}`);
+    if (type === 'BreadcrumbList') {
+      n.itemListElement.forEach((it, i) => {
+        if (it['@type'] !== 'ListItem' || it.position !== i + 1 || !it.name || !it.item?.startsWith(`${origin}/`)) errors.push(`${file}: breadcrumb item ${i + 1}`);
+      });
+    }
+    walk(n, type);
+  }
+  const counts = new Map();
+  for (const n of nodes) if (n['@id']) counts.set(n['@id'], (counts.get(n['@id']) ?? 0) + 1);
+  for (const [id, c] of counts) if (c > 1) errors.push(`${file}: ${id} appears ${c} times`);
+  return errors;
+}
+const isFull = (n) => Object.keys(n).some((k) => !STUB_KEYS.has(k));
+
+await test('serializer: "</script>", "<!--", & and U+2028/2029 are escaped and the JSON value is unchanged', () => {
+  const value = { name: 'x</script><script>alert(1)</script><!-- & \u2028 \u2029 "q" \\ ü' };
+  const out = seo.serializeJsonLd(value);
+  assert(!/[<>&\u2028\u2029]/.test(out), out);
+  assert(JSON.stringify(JSON.parse(out)) === JSON.stringify(value), 'round trip changed the value');
+  assert(seo.renderJsonLd(null, '/') === '', 'null renders nothing');
+  assert(seo.renderJsonLd({ a: 1 }, '/about/').startsWith('<script type="application/ld+json" data-seo-path="/about">'), 'path attribute');
+});
+await test('URL helpers: https only for profiles/logo; only known social keys', () => {
+  for (const bad of ['javascript:alert(1)', 'http://x.example', 'data:text/html,x', '/relative', '', null, 42, 'https://']) assert(seo.httpsUrl(bad) === null, String(bad));
+  assert(seo.httpsUrl('https://github.com/example') === 'https://github.com/example', 'valid https');
+  const urls = seo.socialProfileUrls(DATA.settings.social_links);
+  assert(JSON.stringify(urls) === JSON.stringify(['https://www.linkedin.com/in/example', 'https://github.com/example']), urls.join(' '));
+  assert(seo.socialProfileUrls(null).length === 0 && seo.socialProfileUrls('x').length === 0, 'non-object');
+});
+await test('one JSON-LD block on home, about, services and every project page; none elsewhere', () => {
+  for (const [f, path] of Object.entries(ENTITY_PAGES)) {
+    const b = ldBlocks(files[f]);
+    assert(b.length === 1 && b[0].path === path, `${f}: ${b.length} block(s), path ${b[0]?.path}`);
+    assert(head(files[f]).includes('application/ld+json'), `${f}: JSON-LD not in <head>`);
+  }
+  for (const slug of ['harbor-apartments', 'studio-barber']) {
+    const b = ldBlocks(files[`_seo/projects/${slug}.html`]);
+    assert(b.length === 1 && b[0].path === `/projects/${slug}`, `${slug}: ${b.length}`);
+  }
+  for (const f of [...PLAIN_PAGES, '404.html', 'app.html']) assert(!files[f].includes('application/ld+json'), `${f} has JSON-LD`);
+  assert(!files['_seo/pages.json'].includes('ld+json'), 'manifest');
+});
+await test('valid structure: allowed types/properties only, references resolve, URLs on the origin, no empty values', () => {
+  const errors = pageFiles.flatMap((f) => validateLd(f, files[f], ORIGIN, { phone: PHONE, whatsapp: WHATSAPP }));
+  assert(errors.length === 0, errors.join('\n      '));
+});
+await test('each entity is described in full on exactly one page (no duplicate or conflicting entities)', () => {
+  const full = new Map();
+  for (const f of pageFiles) for (const n of nodesOf(files[f])) if (n['@id'] && isFull(n)) full.set(n['@id'], [...(full.get(n['@id']) ?? []), f]);
+  for (const [id, where] of full) assert(where.length === 1, `${id} in full on ${where.join(', ')}`);
+  const ids = seo.jsonLdIds(ORIGIN);
+  assert(full.get(ids.organization)?.[0] === 'index.html' && full.get(ids.website)?.[0] === 'index.html', 'Organization/WebSite not on home');
+  assert(full.get(ids.person)?.[0] === '_seo/about.html', 'Person not on about');
+  // Stubs never contradict the full entity.
+  const byId = new Map([...pageFiles.flatMap((f) => nodesOf(files[f]))].filter((n) => isFull(n)).map((n) => [n['@id'], n]));
+  for (const f of pageFiles) for (const n of nodesOf(files[f])) {
+    const fullNode = byId.get(n['@id']);
+    if (fullNode && !isFull(n)) for (const k of STUB_KEYS) assert(n[k] === fullNode[k], `${f}: stub ${n['@id']}.${k} differs`);
+  }
+});
+await test('home: WebSite + Organization (founder = Person, public email only, logo); no phone, address or social profiles', () => {
+  const [site_, org, person] = nodesOf(files['index.html']);
+  const ids = seo.jsonLdIds(ORIGIN);
+  assert(site_['@type'] === 'WebSite' && site_.url === `${ORIGIN}/` && site_.name === DATA.settings.studio_name && site_.alternateName === DATA.settings.website_name, 'WebSite');
+  assert(site_.name === tag(files['index.html'], /property="og:site_name" content="([^"]*)"/), 'WebSite name ≠ og:site_name');
+  assert(site_.publisher['@id'] === ids.organization && site_.inLanguage === 'en', 'publisher');
+  assert(org['@type'] === 'Organization' && org.name === 'EK Digital Studio' && org.url === `${ORIGIN}/`, 'Organization');
+  assert(org.logo === 'https://abc.supabase.co/storage/v1/object/public/media/brand/logo.webp', `logo ${org.logo}`);
+  assert(org.email === 'hello@example.com' && org.founder['@id'] === ids.person && org.description === DATA.settings.description, 'org fields');
+  assert(!('sameAs' in org) && !('telephone' in org) && !('address' in org), 'org has profiles/phone/address');
+  assert(person['@type'] === 'Person' && !isFull(person), 'person stub');
+  const raw = ldBlocks(files['index.html'])[0].raw;
+  for (const bad of [PHONE, WHATSAPP, 'Somewhere 1']) assert(!raw.includes(bad), `home JSON-LD contains ${bad}`);
+});
+await test('about: Person (worksFor the studio) with only the valid personal https profiles', () => {
+  const [person, org] = nodesOf(files['_seo/about.html']);
+  const ids = seo.jsonLdIds(ORIGIN);
+  assert(person['@id'] === ids.person && person.url === `${ORIGIN}/about` && person.worksFor['@id'] === ids.organization, 'person ids');
+  assert(person.name === 'Ernal Karce' && person.jobTitle === 'Web Developer' && person.description === 'I build websites.', 'person text');
+  assert(person.image === 'https://abc.supabase.co/storage/v1/object/public/media/profile/me.png', 'image');
+  assert(JSON.stringify(person.knowsAbout) === JSON.stringify(['React', 'TypeScript']), `knowsAbout ${person.knowsAbout}`);
+  assert(JSON.stringify(person.sameAs) === JSON.stringify(['https://www.linkedin.com/in/example', 'https://github.com/example']), `sameAs ${person.sameAs}`);
+  assert(org['@type'] === 'Organization' && !isFull(org), 'org stub');
+  assert(!JSON.stringify(person).includes('hello@example.com'), 'email on the person');
+});
+await test('services: one Service per published service, anchored at /services#slug, provided by the studio', () => {
+  const nodes = nodesOf(files['_seo/services.html']);
+  const services = nodes.filter((n) => n['@type'] === 'Service');
+  assert(services.length === DATA.services.length, `${services.length} services`);
+  DATA.services.forEach((s, i) => {
+    const n = services[i];
+    assert(n['@id'] === `${ORIGIN}/services#${s.slug}` && n.url === `${ORIGIN}/services#${s.slug}`, `${s.slug} ids`);
+    assert(n.name === s.title && n.description === s.summary && n.provider['@id'] === seo.jsonLdIds(ORIGIN).organization, `${s.slug} fields`);
+  });
+  assert(!files['index.html'].includes('"@type":"Service"'), 'Service markup duplicated on the home page');
+  assert(seo.servicesJsonLd({ origin: ORIGIN, studioName: 'S', websiteName: 'W', person: { name: 'P' } }, []) === null, 'no services → no block');
+});
+await test('projects: CreativeWork + BreadcrumbList; demo/client wording kept; no client claim, live URL or draft', () => {
+  const ids = seo.jsonLdIds(ORIGIN);
+  const [work, crumbs, person] = nodesOf(files['_seo/projects/harbor-apartments.html']);
+  assert(work['@type'] === 'CreativeWork' && work['@id'] === ids.work('harbor-apartments') && work.url === `${ORIGIN}/projects/harbor-apartments`, 'work ids');
+  assert(work.name === 'Harbor <Apartments>' && work.description === 'Booking site & calendar.', 'work text');
+  assert(work.image === 'https://abc.supabase.co/storage/v1/object/public/media/projects/a/cover.webp' && work.datePublished === '2026-11-27', 'image/date');
+  assert(work.genre === 'Hospitality' && work.keywords === 'React' && work.creator['@id'] === ids.person, 'genre/keywords/creator');
+  assert(work.disambiguatingDescription === seo.PROJECT_TYPE_HINTS.demo && /Not commissioned client work/.test(work.disambiguatingDescription), 'demo wording');
+  assert(!JSON.stringify(work).includes('demo.example.com'), 'live/demo URL used');
+  assert(crumbs['@type'] === 'BreadcrumbList' && crumbs.itemListElement.map((i) => i.item).join() === [`${ORIGIN}/`, `${ORIGIN}/projects`, `${ORIGIN}/projects/harbor-apartments`].join(), 'breadcrumb');
+  assert(crumbs.itemListElement[2].name === work.name && crumbs.itemListElement[1].name === seo.PAGE_SEO.projects.title, 'breadcrumb names');
+  assert(person['@type'] === 'Person' && !isFull(person), 'person stub');
+  const [client] = nodesOf(files['_seo/projects/studio-barber.html']);
+  assert(client.disambiguatingDescription === seo.PROJECT_TYPE_HINTS.client && !('genre' in client) && !('image' in client) && !('keywords' in client), 'client project / optional fields');
+  const allLd = pageFiles.map((f) => ldBlocks(files[f]).map((b) => b.raw).join('')).join('');
+  assert(!allLd.includes('secret-draft') && !allLd.includes('SECRET') && !allLd.includes('passwd'), 'draft or unsafe slug in JSON-LD');
+  assert(!/BreadcrumbList/.test(PLAIN_PAGES.concat(Object.keys(ENTITY_PAGES)).map((f) => files[f]).join('')), 'breadcrumbs outside project pages');
+  assert(projectJsonLdNull(), 'invalid slug must give no block');
+});
+function projectJsonLdNull() {
+  return seo.projectJsonLd({ origin: ORIGIN, studioName: 'S', websiteName: 'W', person: { name: 'P' } }, { slug: '../x', title: 'T' }) === null;
+}
+await test('JSON-LD matches the visible page (H1, description, service headings)', () => {
+  const unescape = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+  const body = (f) => files[f].slice(files[f].indexOf('<div id="root">'));
+  for (const slug of ['harbor-apartments', 'studio-barber']) {
+    const f = `_seo/projects/${slug}.html`;
+    const [work] = nodesOf(files[f]);
+    assert(unescape(body(f).match(/<h1>([^<]*)<\/h1>/)[1]) === work.name, `${slug}: name ≠ H1`);
+    assert(body(f).includes(`<p>${seo.escapeHtml(work.description)}</p>`), `${slug}: description not visible`);
+  }
+  const person = nodesOf(files['_seo/about.html'])[0];
+  assert(unescape(body('_seo/about.html').match(/<h1>([^<]*)<\/h1>/)[1]).startsWith(`${person.name}. ${person.jobTitle}`), 'about H1');
+  for (const s of nodesOf(files['_seo/services.html']).filter((n) => n['@type'] === 'Service')) {
+    assert(body('_seo/services.html').includes(`<h2>${seo.escapeHtml(s.name)}</h2>`), `service ${s.name} not visible`);
+  }
+});
+await test('injection: a hostile service title stays data (no early </script>, value preserved)', () => {
+  const html = files['_seo/services.html'];
+  assert(!html.includes('</script><script>alert(1)'), 'raw </script> in the page');
+  assert(count(html, /<\/script>/g) === count(html, /<script\b/g), 'script tags unbalanced');
+  const n = nodesOf(html).find((x) => x['@id']?.endsWith('#custom-web-apps'));
+  assert(n.name === DATA.services[1].title && n.description === 'Tailored & "safe".', 'value changed');
+});
+await test('minimal data (no settings, profile or content): still valid, no empty properties', () => {
+  const minimal = buildSite({ template: TEMPLATE, data: { settings: null, profile: null, projects: [], services: [] }, origin: ORIGIN });
+  for (const f of ['index.html', '_seo/about.html']) {
+    const errors = validateLd(f, minimal.files[f], ORIGIN);
+    assert(errors.length === 0 && ldBlocks(minimal.files[f]).length === 1, `${f}: ${errors.join('; ')}`);
+  }
+  const org = nodesOf(minimal.files['index.html'])[1];
+  assert(!('logo' in org) && !('email' in org), 'logo/email invented');
+  assert(!minimal.files['_seo/services.html'].includes('ld+json'), 'services block without services');
 });
 
 // ── Sitemap function ────────────────────────────────────────────────
@@ -345,6 +573,28 @@ await test('real dist/ build (if present): same routing guarantees with the gene
   const builtOrigin = readFileSync(join(dist, 'robots.txt'), 'utf8').match(/^Sitemap: (\S+)\/sitemap\.xml$/m)?.[1];
   assert(builtOrigin, 'dist/robots.txt has no absolute Sitemap line');
   checkRoutes('dist', fileSet, readFileSync(join(dist, '_redirects'), 'utf8'), valid, (f) => readFileSync(join(dist, f), 'utf8'), builtOrigin);
+});
+
+await test('real dist/ build (if present): JSON-LD valid on every public page, none on 404/app shell, entities defined once', () => {
+  if (!realBuild) return console.log('      (skipped: run npm run build first)');
+  const builtOrigin = readFileSync(join(dist, 'robots.txt'), 'utf8').match(/^Sitemap: (\S+)\/sitemap\.xml$/m)?.[1];
+  const projectFiles = readdirSync(join(dist, '_seo/projects')).map((n) => `_seo/projects/${n}`);
+  const read = (f) => readFileSync(join(dist, f), 'utf8');
+  const errors = [];
+  const full = new Map();
+  for (const f of [...Object.keys(ENTITY_PAGES), ...projectFiles]) {
+    const html = read(f);
+    if (ldBlocks(html).length !== 1) errors.push(`${f}: ${ldBlocks(html).length} JSON-LD blocks`);
+    errors.push(...validateLd(f, html, builtOrigin));
+    for (const n of nodesOf(html)) if (n['@id'] && isFull(n)) full.set(n['@id'], [...(full.get(n['@id']) ?? []), f]);
+  }
+  for (const f of [...PLAIN_PAGES, '404.html', 'app.html']) if (read(f).includes('application/ld+json')) errors.push(`${f} has JSON-LD`);
+  for (const [id, where] of full) if (where.length > 1) errors.push(`${id} in full on ${where.join(', ')}`);
+  for (const f of projectFiles) {
+    const work = nodesOf(read(f)).find((n) => n['@type'] === 'CreativeWork');
+    if (!work?.disambiguatingDescription || !Object.values(seo.PROJECT_TYPE_HINTS).includes(work.disambiguatingDescription)) errors.push(`${f}: project type wording missing`);
+  }
+  assert(errors.length === 0, errors.join('\n      '));
 });
 
 // ── Security regressions ────────────────────────────────────────────

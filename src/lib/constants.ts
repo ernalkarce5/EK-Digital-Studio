@@ -1,16 +1,10 @@
-import type { AvailabilityStatus, MessageStatus, ProjectType } from '@/types/database';
+import type { AvailabilityStatus, MessageStatus } from '@/types/database';
+import type { SocialKey } from '@/lib/seo';
 
-export const PROJECT_TYPE_LABELS: Record<ProjectType, string> = {
-  demo: 'Demo Project',
-  personal: 'Personal Project',
-  client: 'Client Project',
-};
-
-export const PROJECT_TYPE_HINTS: Record<ProjectType, string> = {
-  demo: 'A concept built to demonstrate capabilities. Not commissioned client work.',
-  personal: 'A self-initiated project.',
-  client: 'Delivered for a real client.',
-};
+// Defined in the shared SEO module (also used for the generated pages and structured data),
+// so the wording on the page and in search engines is always the same.
+export { PROJECT_TYPE_HINTS, PROJECT_TYPE_LABELS, SOCIAL_KEYS } from '@/lib/seo';
+export type { SocialKey } from '@/lib/seo';
 
 export const MESSAGE_STATUS_LABELS: Record<MessageStatus, string> = {
   new: 'New',
@@ -52,8 +46,6 @@ export const CONTACT_METHODS = [
   { value: 'any', label: 'No preference' },
 ] as const;
 
-export const SOCIAL_KEYS = ['instagram', 'linkedin', 'github', 'x', 'behance', 'dribbble'] as const;
-export type SocialKey = (typeof SOCIAL_KEYS)[number];
 export const SOCIAL_LABELS: Record<SocialKey, string> = {
   instagram: 'Instagram',
   linkedin: 'LinkedIn',
