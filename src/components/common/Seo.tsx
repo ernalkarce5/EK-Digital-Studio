@@ -2,9 +2,22 @@ import { useEffect } from 'react';
 import { useLocation } from 'react-router';
 import { useSite } from '@/contexts/SiteContext';
 import { mediaUrl } from '@/lib/storage';
-import { buildMeta } from '@/lib/seo';
+import { buildMeta, normalizePath } from '@/lib/seo';
 
 const SITE_URL = (import.meta.env.VITE_SITE_URL || '').replace(/\/$/, '');
+
+/**
+ * The JSON-LD written into the static HTML (scripts/prerender.mjs) belongs to the URL it was
+ * generated for (data-seo-path). Once the app is on another route it no longer applies, so it is
+ * removed; it is never rebuilt at runtime (search engines load each URL fresh and get its own).
+ */
+export function removeStaleStructuredData(pathname: string) {
+  if (typeof document === 'undefined') return;
+  const current = normalizePath(pathname);
+  for (const el of document.querySelectorAll<HTMLScriptElement>('script[type="application/ld+json"][data-seo-path]')) {
+    if (el.dataset.seoPath !== current) el.remove();
+  }
+}
 
 function setMeta(attr: 'name' | 'property', key: string, content: string | null) {
   let el = document.head.querySelector<HTMLMetaElement>(`meta[${attr}="${key}"]`);
@@ -55,6 +68,7 @@ export function Seo({
 
   useEffect(() => {
     const origin = SITE_URL || window.location.origin;
+    removeStaleStructuredData(pathname);
     const m = buildMeta({ path: pathname, title, description, image: mediaUrl(image), type, noindex }, settings, origin, mediaUrl(settings.og_image_path));
 
     document.title = m.title;

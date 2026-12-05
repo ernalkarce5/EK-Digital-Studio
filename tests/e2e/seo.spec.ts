@@ -13,12 +13,16 @@ const TEMPLATE = readFileSync(join(process.cwd(), 'dist-e2e', 'index.html'), 'ut
 /** Generates the static pages from the SAME data the mock backend serves. */
 function generate(mock: MockSupabase) {
   const db = mock.db as unknown as Record<string, Array<Record<string, unknown>>>;
+  // The build reads projects with their category embedded (categories RLS: published only).
+  const category = (id: unknown) => db.categories.find((c) => c.id === id && c.is_published !== false);
   return buildSite({
     template: TEMPLATE,
     data: {
       settings: db.site_settings[0],
       profile: db.profiles.find((p) => p.is_public) ?? null,
-      projects: db.projects.filter((p) => p.status === 'published'),
+      projects: db.projects
+        .filter((p) => p.status === 'published')
+        .map((p) => ({ ...p, category: category(p.category_id) ? { name: category(p.category_id)?.name } : null })),
       services: db.services.filter((s) => s.is_published),
     },
     origin: ORIGIN,
@@ -107,5 +111,119 @@ test.describe('Static SEO HTML and the running app', () => {
     await expect(page.getByRole('heading', { name: 'Open the link from your message' })).toBeVisible();
     expect(await page.locator('meta[name="robots"]').getAttribute('content')).toBe('noindex, nofollow');
     expect(await page.locator('link[rel="canonical"]').count()).toBe(0);
+    expect(await page.locator('script[type="application/ld+json"]').count()).toBe(0);
+  });
+});
+
+// ── Structured data (JSON-LD) in the running app ────────────────────
+type LdNode = Record<string, unknown> & { '@type': string; '@id'?: string };
+const ldOf = async (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll('script[type="application/ld+json"]')].map((s) => ({
+      path: s.getAttribute('data-seo-path'),
+      text: s.textContent ?? '',
+      inHead: s.parentElement === document.head,
+    })),
+  );
+const serve = async (page: Page, path: string, html: string, headers: Record<string, string> = {}) =>
+  page.route(`${ORIGIN}${path}`, (r) => r.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', headers, body: html }));
+
+test.describe('Structured data (JSON-LD)', () => {
+  for (const path of ['/', '/about', '/services', '/projects/harbor-apartments']) {
+    test(`${path}: JSON-LD is in the raw HTML, survives app start and matches the visible page`, async ({ page, mock, consoleErrors }) => {
+      const { files } = generate(mock);
+      const html = files[fileFor(path)];
+      const raw = [...html.matchAll(/<script type="application\/ld\+json" data-seo-path="([^"]*)">([\s\S]*?)<\/script>/g)];
+      expect(raw).toHaveLength(1);
+      expect(raw[0][1]).toBe(path);
+
+      await serve(page, path, html);
+      await page.goto(path);
+      await expect(page.locator('[data-prerendered]')).toHaveCount(0); // the app has started
+      await page.waitForTimeout(400);
+      const blocks = await ldOf(page);
+      expect(blocks).toHaveLength(1);
+      expect(blocks[0].inHead).toBe(true);
+      expect(blocks[0].text).toBe(raw[0][2]); // untouched by the app
+      const nodes = (JSON.parse(blocks[0].text) as { '@graph': LdNode[] })['@graph'];
+
+      const h1 = ((await page.getByRole('heading', { level: 1 }).first().textContent()) ?? '').replace(/\s+/g, ' ').trim();
+      if (path === '/projects/harbor-apartments') {
+        const work = nodes.find((n) => n['@type'] === 'CreativeWork')!;
+        expect(work.name).toBe(h1);
+        await expect(page.getByText(String(work.description), { exact: true }).first()).toBeVisible();
+        await expect(page.getByText(String(work.disambiguatingDescription), { exact: true }).first()).toBeVisible(); // demo hint shown on the page
+        await expect(page.getByText(String(work.genre), { exact: true }).first()).toBeVisible();
+        const crumbs = nodes.find((n) => n['@type'] === 'BreadcrumbList') as unknown as { itemListElement: Array<{ item: string }> };
+        expect(crumbs.itemListElement.map((i) => i.item)).toEqual([`${ORIGIN}/`, `${ORIGIN}/projects`, `${ORIGIN}/projects/harbor-apartments`]);
+        expect(work.url).toBe(await page.locator('link[rel="canonical"]').getAttribute('href'));
+      }
+      if (path === '/about') {
+        const person = nodes.find((n) => n['@type'] === 'Person')!;
+        expect(h1.startsWith(`${person.name}.`)).toBe(true);
+        expect(h1).toContain(String(person.jobTitle));
+        for (const url of person.sameAs as string[]) await expect(page.locator(`a[href="${url}"]`).first()).toBeAttached(); // the same profiles are linked
+      }
+      if (path === '/services') {
+        const services = nodes.filter((n) => n['@type'] === 'Service');
+        expect(services.length).toBeGreaterThan(0);
+        for (const s of services) {
+          await expect(page.getByRole('heading', { name: String(s.name), exact: true }).first()).toBeVisible();
+          await expect(page.locator(`[id="${String(s['@id']).split('#')[1]}"]`)).toBeAttached(); // the anchor exists
+        }
+      }
+      if (path === '/') {
+        const org = nodes.find((n) => n['@type'] === 'Organization')!;
+        const site = nodes.find((n) => n['@type'] === 'WebSite')!;
+        expect(site.name).toBe(await page.locator('meta[property="og:site_name"]').getAttribute('content'));
+        expect(org.email).toBe('hello@example.com');
+        await expect(page.locator('a[href="mailto:hello@example.com"]').first()).toBeAttached();
+        expect(JSON.stringify(nodes)).not.toMatch(/telephone|whatsapp|address|sameAs/);
+      }
+      expect(consoleErrors).toEqual([]);
+    });
+  }
+
+  test('client-side navigation removes the JSON-LD of the page it was generated for', async ({ page, mock }) => {
+    const { files } = generate(mock);
+    await serve(page, '/projects/harbor-apartments', files['_seo/projects/harbor-apartments.html']);
+    await page.goto('/projects/harbor-apartments');
+    await expect(page.locator('[data-prerendered]')).toHaveCount(0);
+    expect(await ldOf(page)).toHaveLength(1);
+    await page.getByRole('link', { name: 'Back to Projects' }).click();
+    await expect(page).toHaveURL(`${ORIGIN}/projects`);
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    expect(await ldOf(page)).toHaveLength(0);
+  });
+
+  test('a trailing-slash URL keeps its JSON-LD (same page)', async ({ page, mock }) => {
+    const { files } = generate(mock);
+    await serve(page, '/about/', files['_seo/about.html']);
+    await page.goto('/about/');
+    await expect(page.locator('[data-prerendered]')).toHaveCount(0);
+    await page.waitForTimeout(400);
+    expect(await ldOf(page)).toHaveLength(1);
+  });
+
+  test('with the production Content-Security-Policy: no violations, the app still starts', async ({ page, mock }) => {
+    const { files } = generate(mock);
+    // The exact CSP from netlify.toml. The e2e backend is a mock on http://mock-supabase.test, which
+    // the production connect-src/img-src rightly refuse; those directives are not what JSON-LD could
+    // affect, so violations are checked for script-src (inline and external scripts) only.
+    const csp = readFileSync(join(process.cwd(), 'netlify.toml'), 'utf8').match(/Content-Security-Policy = "([^"]+)"/)?.[1] ?? '';
+    expect(csp).toContain("script-src 'self'");
+    const headerCsp = csp.replace(/;\s*upgrade-insecure-requests/, ''); // the e2e server is plain http on localhost
+    await page.addInitScript(() => {
+      (window as unknown as { __csp: string[] }).__csp = [];
+      document.addEventListener('securitypolicyviolation', (e) => (window as unknown as { __csp: string[] }).__csp.push(`${e.violatedDirective} ${e.blockedURI}`));
+    });
+    for (const path of ['/', '/projects/harbor-apartments']) {
+      await serve(page, path, files[fileFor(path)], { 'content-security-policy': headerCsp });
+      await page.goto(path);
+      await expect(page.locator('[data-prerendered]')).toHaveCount(0); // the module script ran under the CSP
+      expect(await ldOf(page)).toHaveLength(1);
+      const violations = await page.evaluate(() => (window as unknown as { __csp: string[] }).__csp);
+      expect(violations.filter((v) => v.startsWith('script-src'))).toEqual([]);
+    }
   });
 });
