@@ -224,6 +224,9 @@ await test('handler: public anon reads only (published filter), XML 200; failure
 // ── Netlify routing (status codes and redirects) ────────────────────
 // Emulates Netlify for these rules: an existing static file wins; otherwise the first matching
 // rule in _redirects (":placeholder" and "*" splat); otherwise /404.html with HTTP 404.
+// Like Netlify, rule matching ignores a trailing slash on both the rule and the request
+// ("/about/" in a rule also matches "/about", and "/about" also matches "/about/").
+const stripSlash = (p) => (p.length > 1 ? p.replace(/\/+$/, '') : p);
 function netlify(fileSet, redirectsText) {
   const rules = redirectsText
     .split(/\r?\n/)
@@ -231,7 +234,7 @@ function netlify(fileSet, redirectsText) {
     .filter((l) => l && !l.startsWith('#'))
     .map((l) => {
       const [from, to, status] = l.split(/\s+/);
-      const re = new RegExp(`^${from.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\/\*$/, '(?:/(?<splat>.*))?').replace(/:(\w+)/g, '(?<$1>[^/]+)')}$`);
+      const re = new RegExp(`^${stripSlash(from).replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\/\*$/, '(?:/(?<splat>.*))?').replace(/:(\w+)/g, '(?<$1>[^/]+)')}$`);
       return { from, to, status: Number(status), re };
     });
   return (path) => {
@@ -239,10 +242,14 @@ function netlify(fileSet, redirectsText) {
     const filePath = path.endsWith('/') ? `${path}index.html` : path;
     if (fileSet.has(filePath.replace(/^\//, ''))) return { status: 200, served: filePath.replace(/^\//, '') };
     for (const r of rules) {
-      const m = path.match(r.re);
+      const m = stripSlash(path).match(r.re);
       if (!m) continue;
       const target = r.to.replace(/:(\w+)/g, (_, k) => m.groups?.[k] ?? '').replace(':splat', m.groups?.splat ?? '');
-      if (r.status === 301 || r.status === 302) return { status: r.status, location: target };
+      if (r.status === 301 || r.status === 302) {
+        // A redirect to the same path (with or without the slash) loops forever in a browser.
+        if (stripSlash(target) === stripSlash(path)) return { status: r.status, location: target, loop: true };
+        return { status: r.status, location: target };
+      }
       const file = target.replace(/^\//, '');
       return fileSet.has(file) ? { status: r.status, served: file } : { status: 404, served: '404.html' };
     }
@@ -277,21 +284,53 @@ const routeTable = (route) => [
   ['/sitemap.xml', 200, 'function:sitemap'],
   ['/robots.txt', 200, 'robots.txt'],
 ];
-function checkRoutes(label, fileSet, redirectsText, validProject) {
+function checkRoutes(label, fileSet, redirectsText, validProject, read, origin = ORIGIN) {
   const route = netlify(fileSet, redirectsText);
   for (const [path, status, served] of routeTable({ validProject })) {
     const r = route(path.split('?')[0]);
+    assert(!r.loop, `${label} ${path}: redirect loop to ${r.location}`);
     assert(r.status === status && r.served === served, `${label} ${path}: got ${r.status} ${r.served ?? r.location}`);
   }
-  for (const [from, to] of [['/about/', '/about'], ['/projects/', '/projects'], [`/projects/${validProject}/`, `/projects/${validProject}`], ['/contact/', '/contact']]) {
-    const r = route(from);
-    assert(r.status === 301 && r.location === to, `${label} ${from}: ${r.status} ${r.location}`);
+  // Both URL variants answer 200 (no redirect, no loop) with the same page, whose canonical URL
+  // has no trailing slash. The home page's canonical keeps its single slash.
+  const pages = ['/', '/about', '/projects', '/services', '/process', '/contact', '/privacy', `/projects/${validProject}`];
+  for (const p of pages) {
+    const variants = p === '/' ? ['/'] : [p, `${p}/`];
+    const expected = p === '/' ? `${origin}/` : `${origin}${p}`;
+    for (const v of variants) {
+      const r = route(v);
+      assert(r.status === 200 && r.served && !r.location, `${label} ${v}: got ${r.status} ${r.served ?? r.location}`);
+      assert(canonicalOf(read(r.served)) === expected, `${label} ${v}: canonical ${canonicalOf(read(r.served))}, expected ${expected}`);
+    }
+    if (variants.length === 2) assert(route(variants[0]).served === route(variants[1]).served, `${label} ${p} and ${p}/ serve different files`);
+  }
+  // Unknown pages stay genuine 404s with or without the slash.
+  for (const p of ['/projects/nonexistent-project/', '/projects/secret-draft/', '/no-such-page/', '/services/web-design/']) {
+    const r = route(p);
+    assert(r.status === 404 && r.served === '404.html', `${label} ${p}: got ${r.status} ${r.served ?? r.location}`);
   }
 }
 console.log('\nRouting and status codes');
-await test('fixture build: 200 for public pages and app routes, genuine 404 for unknown pages/projects, 301 for trailing slashes', () => {
+await test('emulator models Netlify trailing-slash matching: "/about/ /about 301" loops on /about', () => {
+  const route = netlify(new Set(['_seo/about.html']), '/about/ /about 301\n/about /_seo/about.html 200');
+  const r = route('/about');
+  assert(r.status === 301 && r.loop, `expected a self-redirect loop, got ${r.status} ${r.location}`);
+});
+await test('no redirect rule points a URL at itself (with or without a trailing slash)', () => {
+  const rules = [STATIC_REDIRECTS, ...site.rewrites]
+    .join('\n')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith('#'))
+    .map((l) => l.split(/\s+/));
+  for (const [from, to, status] of rules) {
+    if (!/^30\d$/.test(status)) continue;
+    assert(stripSlash(from) !== stripSlash(to), `self-redirect: ${from} -> ${to} ${status}`);
+  }
+});
+await test('fixture build: 200 for public pages and app routes (with or without trailing slash), genuine 404 for unknown pages/projects', () => {
   const fileSet = new Set([...Object.keys(files), 'robots.txt']);
-  checkRoutes('fixture', fileSet, `${STATIC_REDIRECTS}\n${site.rewrites.join('\n')}`, 'harbor-apartments');
+  checkRoutes('fixture', fileSet, `${STATIC_REDIRECTS}\n${site.rewrites.join('\n')}`, 'harbor-apartments', (f) => files[f]);
 });
 const dist = join(root, 'dist');
 const realBuild = existsSync(join(dist, '_redirects')) && existsSync(join(dist, '_seo'));
@@ -302,7 +341,10 @@ await test('real dist/ build (if present): same routing guarantees with the gene
   const valid = readdirSync(join(dist, '_seo/projects'))[0]?.replace(/\.html$/, '');
   assert(valid, 'no project page generated');
   assert(!fileSet.has('sitemap.xml'), 'static sitemap.xml would shadow the function');
-  checkRoutes('dist', fileSet, readFileSync(join(dist, '_redirects'), 'utf8'), valid);
+  // The build's origin (VITE_SITE_URL) as written to robots.txt; a local build uses a local origin.
+  const builtOrigin = readFileSync(join(dist, 'robots.txt'), 'utf8').match(/^Sitemap: (\S+)\/sitemap\.xml$/m)?.[1];
+  assert(builtOrigin, 'dist/robots.txt has no absolute Sitemap line');
+  checkRoutes('dist', fileSet, readFileSync(join(dist, '_redirects'), 'utf8'), valid, (f) => readFileSync(join(dist, f), 'utf8'), builtOrigin);
 });
 
 // ── Security regressions ────────────────────────────────────────────

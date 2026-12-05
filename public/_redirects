@@ -10,11 +10,7 @@
 /moderator/*      /app.html   200
 /questionnaire    /app.html   200
 
-# One canonical URL per page: no trailing slash.
-/about/            /about            301
-/projects/         /projects         301
-/services/         /services         301
-/process/          /process          301
-/contact/          /contact          301
-/privacy/          /privacy          301
-/projects/:slug/   /projects/:slug   301
+# No trailing-slash redirects: Netlify matches every rule with and without a trailing slash,
+# so "/about/ /about 301" would also match /about and redirect it to itself (a loop).
+# /about and /about/ are both served by the generated rewrite; the page's canonical URL
+# (no trailing slash) tells search engines which one to index.
