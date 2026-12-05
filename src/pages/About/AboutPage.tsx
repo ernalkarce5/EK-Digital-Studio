@@ -1,5 +1,6 @@
 import { UserRound } from 'lucide-react';
 import { Seo } from '@/components/common/Seo';
+import { aboutDescription, PAGE_SEO } from '@/lib/seo';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Reveal } from '@/components/common/Reveal';
 import { SmartImage } from '@/components/common/SmartImage';
@@ -35,11 +36,7 @@ export default function AboutPage() {
 
   return (
     <>
-      <Seo
-        title="About"
-        description={profile?.short_intro || `About ${name}, ${profile?.professional_title || settings.tagline}.`}
-        image={profile?.avatar_path}
-      />
+      <Seo title={PAGE_SEO.about.title} description={aboutDescription(settings, profile, name)} image={profile?.avatar_path} />
       <PageHeader
         eyebrow="About"
         title={

@@ -4,25 +4,15 @@ import { isSupabaseConfigured } from '@/lib/supabase';
 import { mediaUrl } from '@/lib/storage';
 import { cacheLogo } from '@/lib/brand';
 import { publicErrorMessage } from '@/lib/errors';
+import { DEFAULT_SEO_SETTINGS } from '@/lib/seo';
 import type { PublicProfile, SiteSettings } from '@/types/database';
 
 /** Used until settings load, and if the database is unreachable. Mirrors the seed migration. */
 export const DEFAULT_SETTINGS: SiteSettings = {
   id: 1,
-  website_name: 'Ernal Karce',
-  studio_name: 'EK Digital Studio',
-  tagline: 'Web Developer & Digital Solutions Designer',
-  description:
-    'Ernal Karce designs and builds fast, considered websites and web applications for individuals, startups and growing businesses.',
-  hero_heading: 'We Build Digital Experiences That Move Businesses Forward.',
-  hero_subheading:
-    'Design-led websites and web applications, built carefully from first sketch to launch, for people who want their online presence to work as hard as they do.',
+  ...DEFAULT_SEO_SETTINGS, // shared with the static HTML generator (src/lib/seo.ts)
   logo_path: null,
   favicon_path: null,
-  og_image_path: null,
-  seo_title: 'Ernal Karce — EK Digital Studio',
-  seo_description:
-    'Web design and development studio of Ernal Karce. Websites, booking systems and custom web applications built with care.',
   contact_email: null,
   contact_phone: null,
   whatsapp_number: null,

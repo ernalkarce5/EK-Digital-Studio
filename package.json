@@ -5,12 +5,13 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit -p tsconfig.json && vite build && node scripts/generate-sitemap.mjs",
+    "build": "tsc --noEmit -p tsconfig.json && vite build && node --experimental-strip-types scripts/prerender.mjs",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test:db": "node tests/db/rls.test.mjs && node tests/db/leads.test.mjs && node tests/db/analytics.test.mjs && node tests/db/questionnaire.test.mjs",
     "test:e2e": "playwright test",
-    "test:functions": "node tests/functions/invite-moderator.test.mjs"
+    "test:functions": "node tests/functions/invite-moderator.test.mjs",
+    "test:seo": "node --experimental-strip-types tests/seo/seo.test.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.8",

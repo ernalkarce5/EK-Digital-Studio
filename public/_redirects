@@ -1,0 +1,20 @@
+# Netlify routing (processed top to bottom; the first match wins).
+# scripts/prerender.mjs appends one rewrite per public page to dist/_redirects.
+# There is deliberately NO catch-all: unknown URLs get dist/404.html with HTTP 404.
+
+# Application routes (client-side routing; access is enforced by Supabase Auth and RLS,
+# and X-Robots-Tag: noindex is set for them in netlify.toml).
+/admin            /app.html   200
+/admin/*          /app.html   200
+/moderator        /app.html   200
+/moderator/*      /app.html   200
+/questionnaire    /app.html   200
+
+# One canonical URL per page: no trailing slash.
+/about/            /about            301
+/projects/         /projects         301
+/services/         /services         301
+/process/          /process          301
+/contact/          /contact          301
+/privacy/          /privacy          301
+/projects/:slug/   /projects/:slug   301

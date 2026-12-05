@@ -7,15 +7,10 @@ import { Button } from '@/components/common/Button';
 import { useTheme } from '@/contexts/ThemeContext';
 import { useSite } from '@/contexts/SiteContext';
 import { cn } from '@/lib/utils';
+import { MAIN_NAV } from '@/lib/seo';
 
-export const NAV_ITEMS = [
-  { to: '/', label: 'Home' },
-  { to: '/about', label: 'About' },
-  { to: '/projects', label: 'Projects' },
-  { to: '/services', label: 'Services' },
-  { to: '/process', label: 'Process' },
-  { to: '/contact', label: 'Contact' },
-] as const;
+/** Main navigation; shared with the static HTML generator (src/lib/seo.ts). */
+export const NAV_ITEMS = MAIN_NAV;
 
 function ThemeToggle({ className }: { className?: string }) {
   const { theme, toggleTheme } = useTheme();

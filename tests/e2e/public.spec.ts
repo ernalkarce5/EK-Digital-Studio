@@ -19,7 +19,8 @@ test.describe('Public website', () => {
     // Testimonials section is hidden while none are published.
     await expect(page.getByText('What clients')).toHaveCount(0);
     await expect(page).toHaveTitle('Ernal Karce — EK Digital Studio');
-    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', /localhost:4174$/);
+    // Home canonical is the origin with "/" (the same URL the sitemap lists).
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'http://localhost:4174/');
     expect(consoleErrors).toEqual([]);
   });
 

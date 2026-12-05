@@ -1,5 +1,6 @@
 import { ArrowDownRight, Check } from 'lucide-react';
 import { Seo } from '@/components/common/Seo';
+import { PAGE_SEO } from '@/lib/seo';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Reveal } from '@/components/common/Reveal';
 import { CtaSection } from '@/components/common/CtaSection';
@@ -8,10 +9,7 @@ import { PROCESS_STAGES } from '@/lib/constants';
 export default function ProcessPage() {
   return (
     <>
-      <Seo
-        title="Development Process"
-        description="How a project with EK Digital Studio works: consultation, planning, design approval, development, testing and launch."
-      />
+      <Seo title={PAGE_SEO.process.title} description={PAGE_SEO.process.description} />
       <PageHeader
         eyebrow="Process"
         title={
@@ -19,7 +17,7 @@ export default function ProcessPage() {
             How we <em>work together</em>
           </>
         }
-        description="A transparent, staged process: you always know what is happening, what comes next and what is expected from each side."
+        description={PAGE_SEO.process.intro}
       >
         <ol className="mt-12 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
           {PROCESS_STAGES.map((s, i) => (

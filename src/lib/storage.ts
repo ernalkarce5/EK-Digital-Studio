@@ -1,4 +1,5 @@
 import { MEDIA_BUCKET, SUPABASE_URL } from './supabase';
+import { mediaPublicUrl } from '@/lib/seo';
 import { slugify } from './utils';
 
 export const ACCEPTED_IMAGE_TYPES = [
@@ -19,11 +20,8 @@ const MAX_DIMENSION = 2400;
 
 /** Public URL for a storage path in the media bucket. Absolute URLs pass through. */
 export function mediaUrl(path: string | null | undefined): string | null {
-  if (!path) return null;
-  if (/^https?:\/\//i.test(path)) return path;
-  if (!SUPABASE_URL) return null;
-  const encoded = path.split('/').map(encodeURIComponent).join('/');
-  return `${SUPABASE_URL}/storage/v1/object/public/${MEDIA_BUCKET}/${encoded}`;
+  // Same builder as the static HTML generator and sitemap (src/lib/seo.ts).
+  return mediaPublicUrl(SUPABASE_URL, MEDIA_BUCKET, path);
 }
 
 export function validateImageFile(file: File): string | null {

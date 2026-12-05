@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronRight, FolderOpen, Search, SearchX, X } from 'lucide-react';
 import { Seo } from '@/components/common/Seo';
+import { PAGE_SEO } from '@/lib/seo';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Button } from '@/components/common/Button';
 import { EmptyState, ErrorState } from '@/components/common/Feedback';
@@ -100,10 +101,7 @@ export default function ProjectsPage() {
 
   return (
     <>
-      <Seo
-        title="Projects"
-        description="Portfolio of websites, booking systems and web applications by Ernal Karce. Demo, personal and client projects are clearly labelled."
-      />
+      <Seo title={PAGE_SEO.projects.title} description={PAGE_SEO.projects.description} />
       <PageHeader
         eyebrow="Portfolio"
         title={
@@ -111,7 +109,7 @@ export default function ProjectsPage() {
             Selected <em>projects</em>
           </>
         }
-        description="Websites, booking systems and web applications. Each project is labelled as a client, personal or demo project, so you always know what you are looking at."
+        description={PAGE_SEO.projects.intro}
       />
 
       <section className="container-page mt-14 md:mt-20" aria-label="Projects">

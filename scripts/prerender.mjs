@@ -1,0 +1,201 @@
+// Build-time static HTML for public routes (runs after `vite build`).
+//
+// Writes, into dist/:
+//   index.html               home page (correct head + semantic content fallback)
+//   _seo/<page>.html         about, projects, services, process, contact, privacy
+//   _seo/projects/<slug>.html one per PUBLISHED project
+//   404.html                 served by Netlify with HTTP 404 for unknown URLs (boots the app)
+//   app.html                 the untouched app shell for /admin, /moderator and /questionnaire
+//   _redirects               public/_redirects + one rewrite per generated page
+//   robots.txt               Sitemap: line made absolute (the sitemap itself is a function)
+//
+// Every value comes from src/lib/seo.ts (the same builder the runtime <Seo /> uses) and from
+// the same public data the pages display, read with the public anon key (RLS: published only).
+// React replaces the fallback content when it starts (createRoot), so nothing is hydrated.
+//
+//   node --experimental-strip-types scripts/prerender.mjs
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import {
+  aboutDescription,
+  buildMeta,
+  DEFAULT_SEO_SETTINGS,
+  escapeHtml,
+  MAIN_NAV,
+  mediaPublicUrl,
+  PAGE_SEO,
+  privacyDescription,
+  PUBLIC_ROUTES,
+  renderHeadTags,
+} from '../src/lib/seo.ts';
+
+const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+
+/** Removes the template's generic title/description/Open Graph/Twitter tags. */
+function stripHeadMeta(html) {
+  return html
+    .replace(/[ \t]*<title>[\s\S]*?<\/title>\s*\n?/, '')
+    .replace(/[ \t]*<meta (?:name|property)="(?:description|robots|og:[^"]+|twitter:[^"]+)"[^>]*>\s*\n?/g, '')
+    .replace(/[ \t]*<link rel="canonical"[^>]*>\s*\n?/g, '')
+    .replace(/[ \t]*<!-- \S+ is replaced at build time with VITE_SITE_URL[^>]*-->\s*\n?/, '');
+}
+
+function page(template, meta, bodyHtml) {
+  const head = `  ${renderHeadTags(meta)}\n    <noscript><style>#ek-splash{display:none}</style></noscript>\n  </head>`;
+  return stripHeadMeta(template)
+    .replace('</head>', head)
+    .replace('<div id="root"></div>', `<div id="root">${bodyHtml}</div>`);
+}
+
+const nav = (studio) =>
+  `<header><a href="/">${escapeHtml(studio)}</a><nav aria-label="Main">${MAIN_NAV.map((n) => `<a href="${n.to}">${escapeHtml(n.label)}</a>`).join(' ')}</nav></header>`;
+const shell = (studio, main) => `<div data-prerendered="true">${nav(studio)}<main id="main">${main}</main></div>`;
+const p = (text) => (text ? `<p>${escapeHtml(text)}</p>` : '');
+
+/**
+ * Pure: returns { files: { [path]: content }, rewrites: string[] }.
+ * data = { settings, profile, projects, services } (projects/services already published-only).
+ */
+export function buildSite({ template, data, origin, supabaseUrl = '', bucket = 'media' }) {
+  const s = { ...DEFAULT_SEO_SETTINGS, ...(data.settings ?? {}) };
+  const media = (path) => mediaPublicUrl(supabaseUrl, bucket, path);
+  const siteImage = media(s.og_image_path);
+  const meta = (input) => buildMeta(input, s, origin, siteImage);
+  const studio = s.studio_name;
+  const profile = data.profile ?? null;
+  const name = profile?.full_name || s.website_name;
+  const projects = (data.projects ?? []).filter((x) => x.status === undefined || x.status === 'published').filter((x) => SLUG.test(x.slug));
+  const services = data.services ?? [];
+
+  const files = {};
+  const rewrites = [];
+  const add = (urlPath, file, html) => {
+    files[file] = html;
+    if (urlPath !== '/') rewrites.push(`${urlPath}  /${file}  200`);
+  };
+
+  const bodies = {
+    home: `<h1>${escapeHtml(s.hero_heading)}</h1>${p(s.hero_subheading)}`,
+    about: `<h1>${escapeHtml(`${name}. ${profile?.professional_title || s.tagline}`)}</h1>${p(profile?.short_intro)}`,
+    projects:
+      `<h1>${escapeHtml(PAGE_SEO.projects.heading)}</h1>${p(PAGE_SEO.projects.intro)}` +
+      (projects.length
+        ? `<ul>${projects.map((x) => `<li><a href="/projects/${x.slug}">${escapeHtml(x.title)}</a>${p(x.short_description)}</li>`).join('')}</ul>`
+        : ''),
+    services:
+      `<h1>${escapeHtml(PAGE_SEO.services.heading)}</h1>${p(PAGE_SEO.services.intro)}` +
+      services.map((x) => `<section><h2>${escapeHtml(x.title)}</h2>${p(x.summary)}</section>`).join(''),
+    process: `<h1>${escapeHtml(PAGE_SEO.process.heading)}</h1>${p(PAGE_SEO.process.intro)}`,
+    contact: `<h1>${escapeHtml(PAGE_SEO.contact.heading)}</h1>${p(PAGE_SEO.contact.intro)}`,
+    privacy: `<h1>${escapeHtml(PAGE_SEO.privacy.heading)}</h1>${p(PAGE_SEO.privacy.intro)}`,
+  };
+  const metas = {
+    home: meta({ path: '/' }),
+    about: meta({ path: '/about', title: PAGE_SEO.about.title, description: aboutDescription(s, profile, name), image: media(profile?.avatar_path) }),
+    projects: meta({ path: '/projects', title: PAGE_SEO.projects.title, description: PAGE_SEO.projects.description }),
+    services: meta({ path: '/services', title: PAGE_SEO.services.title, description: PAGE_SEO.services.description }),
+    process: meta({ path: '/process', title: PAGE_SEO.process.title, description: PAGE_SEO.process.description }),
+    contact: meta({ path: '/contact', title: PAGE_SEO.contact.title, description: PAGE_SEO.contact.description }),
+    privacy: meta({ path: '/privacy', title: PAGE_SEO.privacy.title, description: privacyDescription(s.website_name) }),
+  };
+
+  for (const r of PUBLIC_ROUTES) {
+    const file = r.key === 'home' ? 'index.html' : `_seo/${r.key}.html`;
+    add(r.path, file, page(template, metas[r.key], shell(studio, bodies[r.key])));
+  }
+  for (const x of projects) {
+    const body =
+      `<article><h1>${escapeHtml(x.title)}</h1>${p(x.short_description)}` +
+      (x.technologies?.length ? `<ul>${x.technologies.map((t) => `<li>${escapeHtml(t)}</li>`).join('')}</ul>` : '') +
+      `<p><a href="/projects">All projects</a></p></article>`;
+    const m = meta({ path: `/projects/${x.slug}`, title: x.title, description: x.short_description, image: media(x.cover_image_path), type: 'article' });
+    add(`/projects/${x.slug}`, `_seo/projects/${x.slug}.html`, page(template, m, shell(studio, body)));
+  }
+
+  // 404 (status set by Netlify); the app boots and renders its own not-found page.
+  const notFound = meta({ path: '/404', title: PAGE_SEO.notFound.title, noindex: true });
+  files['404.html'] = page(template, notFound, shell(studio, `<h1>${escapeHtml(PAGE_SEO.notFound.heading)}</h1><p><a href="/">Back to the home page</a></p>`))
+    .replace(/<link rel="canonical"[^>]*>\s*/, '')
+    .replace(/<meta property="og:url"[^>]*>\s*/, '');
+
+  // Which project pages exist in this build: the sitemap function lists only these, so it never
+  // advertises a URL that would answer 404 (public slugs only; disallowed in robots.txt).
+  files['_seo/pages.json'] = `${JSON.stringify({ projects: projects.map((x) => x.slug) })}\n`;
+
+  // App shell for private routes: untouched template, never indexable.
+  files['app.html'] = template.replace('</head>', '  <meta name="robots" content="noindex, nofollow" />\n  </head>');
+  return { files, rewrites };
+}
+
+async function fetchPublicData(supabaseUrl, anonKey) {
+  const get = async (path) => {
+    const res = await fetch(`${supabaseUrl}/rest/v1/${path}`, {
+      headers: { apikey: anonKey, Authorization: `Bearer ${anonKey}` },
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!res.ok) throw new Error(`${path.split('?')[0]}: HTTP ${res.status}`);
+    return res.json();
+  };
+  const [settings, profiles, projects, services] = await Promise.all([
+    get('site_settings?select=*&id=eq.1'),
+    get('profiles?select=full_name,professional_title,short_intro,avatar_path,updated_at&is_public=eq.true&limit=1'),
+    get('projects?select=slug,title,short_description,cover_image_path,technologies,status,updated_at&status=eq.published&order=display_order.asc,published_at.desc'),
+    get('services?select=title,summary,display_order,updated_at&is_published=eq.true&order=display_order.asc'),
+  ]);
+  return { settings: settings[0] ?? null, profile: profiles[0] ?? null, projects, services };
+}
+
+async function main() {
+  const { loadEnv } = await import('vite');
+  const env = { ...loadEnv('production', process.cwd(), 'VITE_'), ...process.env };
+  const origin = (env.VITE_SITE_URL || '').replace(/\/$/, '');
+  const supabaseUrl = (env.VITE_SUPABASE_URL || '').replace(/\/$/, '');
+  const anonKey = env.VITE_SUPABASE_ANON_KEY || '';
+  const bucket = env.VITE_SUPABASE_MEDIA_BUCKET || 'media';
+  const dist = join(process.cwd(), 'dist');
+  if (!existsSync(join(dist, 'index.html'))) {
+    console.error('[prerender] dist/index.html not found. Run vite build first.');
+    process.exit(1);
+  }
+  if (!origin) {
+    console.error('[prerender] VITE_SITE_URL is required (absolute canonical URLs).');
+    process.exit(1);
+  }
+
+  const configured = !!supabaseUrl && !!anonKey && !supabaseUrl.includes('your-project-ref');
+  let data = { settings: null, profile: null, projects: [], services: [] };
+  if (configured) {
+    try {
+      data = await fetchPublicData(supabaseUrl, anonKey);
+    } catch (err) {
+      // Never deploy a site whose project pages silently disappeared: fail the build instead
+      // (Netlify keeps the previous deploy live).
+      console.error(`[prerender] Could not read public content from Supabase (${err.message}). Build stopped.`);
+      process.exit(1);
+    }
+  } else {
+    console.warn('[prerender] Supabase is not configured: generating pages from default texts, without projects.');
+  }
+
+  const template = readFileSync(join(dist, 'index.html'), 'utf8');
+  const { files, rewrites } = buildSite({ template, data, origin, supabaseUrl, bucket });
+  rmSync(join(dist, '_seo'), { recursive: true, force: true });
+  rmSync(join(dist, 'sitemap.xml'), { force: true }); // served by netlify/functions/sitemap.mts
+  for (const [file, html] of Object.entries(files)) {
+    mkdirSync(dirname(join(dist, file)), { recursive: true });
+    writeFileSync(join(dist, file), html);
+  }
+
+  // Netlify rules: the static part (public/_redirects, copied by Vite) first, then the rewrites.
+  const redirectsPath = join(dist, '_redirects');
+  const base = existsSync(redirectsPath) ? readFileSync(redirectsPath, 'utf8').trimEnd() : '';
+  writeFileSync(redirectsPath, `${base}\n\n# Generated by scripts/prerender.mjs: public pages → static HTML\n${rewrites.join('\n')}\n`);
+
+  const robotsPath = join(dist, 'robots.txt');
+  writeFileSync(robotsPath, readFileSync(robotsPath, 'utf8').replace(/^Sitemap:.*$/m, `Sitemap: ${origin}/sitemap.xml`));
+
+  console.log(`[prerender] ${Object.keys(files).length} files: ${rewrites.length} public pages (${data.projects.length} projects), 404.html, app.html.`);
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) await main();
