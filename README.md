@@ -40,7 +40,7 @@ src/
   types/        Row types mirroring the database
 supabase/migrations/  Schema, security (RLS + RPCs), storage, seed
 netlify/functions/    invite-moderator (server-side; the only code that uses the service-role key)
-scripts/              Sitemap generator (runs after build)
+scripts/              prerender.mjs: static HTML for public pages (runs after build)
 tests/db/             RLS + RPC tests against real Postgres (PGlite)
 tests/e2e/            Playwright suite + in-memory Supabase API mock (mock-leads.ts emulates the moderator schema)
 tests/functions/      Tests for the Netlify function (authorisation, no key leakage)
@@ -59,12 +59,13 @@ npm run dev               # http://localhost:5173
 | Command | Purpose |
 | --- | --- |
 | `npm run dev` | Development server |
-| `npm run build` | Type-check, production build to `dist/`, generate `sitemap.xml` |
+| `npm run build` | Type-check, production build to `dist/`, then generate static HTML for every public page and published project (`scripts/prerender.mjs`) |
 | `npm run preview` | Serve the production build locally |
 | `npm run typecheck` | TypeScript only |
 | `npm run test:db` | Apply all migrations to an in-process Postgres and test RLS, RPCs and constraints |
 | `npm run test:e2e` | Playwright end-to-end suite (first run: `npx playwright install chromium`). Builds to `dist-e2e/` and writes `test-results/`; both are git-ignored and safe to delete |
 | `npm run test:functions` | Tests for the `invite-moderator` Netlify function (Supabase calls are stubbed) |
+| `npm run test:seo` | SEO tests: shared metadata, generated HTML, sitemap function, routing/status codes, security headers |
 
 ## Environment variables
 
@@ -230,11 +231,16 @@ The storage migration creates a public `media` bucket (5 MB limit; JPEG/PNG/WebP
 ## Deployment (Netlify + GitHub)
 
 1. Push the repository to GitHub.
-2. In Netlify: **Add new site → Import from Git** and choose the repository. `netlify.toml` already sets the build command (`npm run build`), the publish directory (`dist`), Node 22, SPA redirects for React Router, security headers, `noindex` for `/admin` and `/moderator`, and the `netlify/functions` directory.
+2. In Netlify: **Add new site → Import from Git** and choose the repository. `netlify.toml` already sets the build command (`npm run build`), the publish directory (`dist`), Node 22, security headers, `noindex` for `/admin`, `/moderator` and `/questionnaire`, and the `netlify/functions` directory. Routing is in `public/_redirects` (see SEO below).
 3. **Site configuration → Environment variables:** add `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` and `VITE_SITE_URL`. For moderator email invitations, also add `SUPABASE_SERVICE_ROLE_KEY` with the scope limited to **Functions** (mark it as secret).
 4. Deploy. Then add the Netlify URL (or custom domain) to Supabase's Site URL and Redirect URLs (see step 2 above).
 
-**Sitemap:** `sitemap.xml` is generated at build time and includes published projects. After publishing new projects, trigger a redeploy. A Netlify **Build hook** URL (Site configuration → Build & deploy) makes this a single click or request.
+**SEO and routing**
+- **One source of truth:** `src/lib/seo.ts` builds every page's title, description, canonical, robots, Open Graph and Twitter tags. The runtime `<Seo />` component, the build-time generator and the sitemap all use it. The origin is `VITE_SITE_URL`, so a custom domain later is a configuration change.
+- **Static HTML:** after `vite build`, `scripts/prerender.mjs` reads the public content (anon key; RLS returns published rows only) and writes `dist/index.html` (home), `dist/_seo/*.html` (about, projects, services, process, contact, privacy, and one per published project), `dist/404.html` and `dist/app.html` (the app shell). Each page has its correct metadata before JavaScript runs, plus a short fallback (H1, intro, links) taken from the same data the page shows; React replaces it when it starts. If Supabase can't be read during a production build, the build stops (the previous deploy stays live) instead of publishing a site without project pages. Requires Node ≥ 22.6 (TypeScript is loaded with `--experimental-strip-types`).
+- **Routing (`public/_redirects` + generated rules):** `/admin`, `/moderator` and `/questionnaire` get the app shell; each public page and published project is rewritten to its static file; `/about` and `/about/` both serve the same page (Netlify matches rules with or without the trailing slash, so a slash-removing 301 would loop), and its canonical URL has no trailing slash. There is **no catch-all**, so unknown pages and unknown or unpublished project slugs return a genuine **HTTP 404** (`404.html`, which still starts the app).
+- **New or renamed projects:** they get their static page with the next build. Until then their URL returns 404 for crawlers (the app still shows the project to visitors) and they are left out of the sitemap. Trigger a deploy after publishing; a Netlify **Build hook** makes this one request.
+- **Sitemap:** `/sitemap.xml` is served by `netlify/functions/sitemap.mts`: the static pages plus projects that are **published and have a page in the deployed build** (from `/_seo/pages.json`), so it never lists a URL that answers 404. Unpublishing takes effect immediately; `lastmod` is included only where a real timestamp exists. It uses the public anon key only; `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` and `VITE_SITE_URL` must be available to Functions (Netlify env var scope). If Supabase is unavailable it answers 503 rather than a partial sitemap.
 
 ## Content guidelines built into the dashboard
 
@@ -250,9 +256,9 @@ The storage migration creates a public `media` bucket (5 MB limit; JPEG/PNG/WebP
 
 ## Known limitations
 
-- **Social previews for project pages:** this is a client-rendered SPA. Google renders JavaScript and sees per-page titles and descriptions. Link-preview bots (WhatsApp, LinkedIn, X) do not, so they show the site-wide tags from `index.html`. Per-page previews would need prerendering or an edge function.
+- **Static fallback content is a summary:** link-preview bots and crawlers that don't run JavaScript get the full metadata and a short summary of each page (H1, intro, links); the complete page content needs JavaScript (Google renders it).
 - **Email notifications for new inquiries are not set up.** Inquiries are stored and shown in the dashboard, which displays an unread count. To get email alerts, add a Supabase Database Webhook on `contact_messages` inserts that calls an email provider (e.g. Resend) from an Edge Function.
-- **Sitemap** updates on rebuild, not instantly on publish (see Deployment).
+- **Project pages** published after the last build return HTTP 404 to crawlers, and are not in the sitemap, until the next deploy.
 - **IP rate limiting** depends on the `x-forwarded-for` header Supabase passes to PostgREST. The per-email and global limits apply regardless.
 - **Moderator communication is recorded, not sent.** "Open email draft" opens the moderator's own mail app; nothing is sent from the dashboard, and replies are not imported automatically.
 - **Notifications are in-dashboard only** and refresh on navigation and every 60 seconds (no realtime subscription, no emails).

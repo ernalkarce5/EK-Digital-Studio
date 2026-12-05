@@ -3,5 +3,8 @@ Allow: /
 Disallow: /admin
 Disallow: /moderator
 Disallow: /questionnaire
+# Internal files behind the public URLs (served via rewrites); never linked.
+Disallow: /_seo/
+Disallow: /app.html
 
 Sitemap: /sitemap.xml

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Seo } from '@/components/common/Seo';
+import { PAGE_SEO, privacyDescription } from '@/lib/seo';
 import { PageHeader } from '@/components/common/PageHeader';
 import { useSite } from '@/contexts/SiteContext';
 import { AnalyticsOptOut } from '@/components/common/AnalyticsOptOut';
@@ -49,7 +50,7 @@ export default function PrivacyPage() {
 
   return (
     <>
-      <Seo title="Privacy Policy" description={`How ${settings.website_name} handles personal data submitted through this website.`} />
+      <Seo title={PAGE_SEO.privacy.title} description={privacyDescription(settings.website_name)} />
       <PageHeader
         eyebrow="Legal"
         title={
@@ -57,7 +58,7 @@ export default function PrivacyPage() {
             Privacy <em>Policy</em>
           </>
         }
-        description="What personal data this website collects, why, and what you can do about it. Written to be read, not skimmed past."
+        description={PAGE_SEO.privacy.intro}
       >
         <p className="mt-6 text-sm text-subtle">Last updated: {PRIVACY_LAST_UPDATED}</p>
       </PageHeader>

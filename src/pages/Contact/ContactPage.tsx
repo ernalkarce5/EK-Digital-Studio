@@ -1,6 +1,7 @@
 import { useSearchParams } from 'react-router';
 import { ArrowUpRight, Mail, MapPin, Phone } from 'lucide-react';
 import { Seo } from '@/components/common/Seo';
+import { PAGE_SEO } from '@/lib/seo';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Reveal } from '@/components/common/Reveal';
 import { Availability } from '@/components/common/Availability';
@@ -44,7 +45,7 @@ export default function ContactPage() {
 
   return (
     <>
-      <Seo title="Contact" description="Start a project with EK Digital Studio. Tell me about your website or web application." />
+      <Seo title={PAGE_SEO.contact.title} description={PAGE_SEO.contact.description} />
       <PageHeader
         eyebrow="Contact"
         title={
@@ -52,7 +53,7 @@ export default function ContactPage() {
             Let&apos;s talk about <em>your project</em>
           </>
         }
-        description="Share a few details about what you are planning. The more context you give, the more useful my first reply will be."
+        description={PAGE_SEO.contact.intro}
       >
         <div className="mt-8">
           <Availability />

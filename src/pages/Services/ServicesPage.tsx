@@ -1,6 +1,7 @@
 import { Link } from 'react-router';
 import { ArrowDown, ArrowUpRight, Check, Plus } from 'lucide-react';
 import { Seo } from '@/components/common/Seo';
+import { PAGE_SEO } from '@/lib/seo';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Button } from '@/components/common/Button';
 import { Reveal } from '@/components/common/Reveal';
@@ -155,10 +156,7 @@ export default function ServicesPage() {
 
   return (
     <>
-      <Seo
-        title="Services"
-        description="Website design, development, redesigns, responsive design, booking systems, custom web applications and maintenance."
-      />
+      <Seo title={PAGE_SEO.services.title} description={PAGE_SEO.services.description} />
       <PageHeader
         eyebrow="Services"
         title={
@@ -166,7 +164,7 @@ export default function ServicesPage() {
             Services shaped around <em>what you need</em>
           </>
         }
-        description="Every project is scoped individually. Start with the overview, then jump to the details of any service. Not sure which fits? Describe your goal and we will work it out together."
+        description={PAGE_SEO.services.intro}
       />
 
       <div className="container-page mt-14 md:mt-20">

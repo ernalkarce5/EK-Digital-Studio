@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useLocation } from 'react-router';
 import { useSite } from '@/contexts/SiteContext';
 import { mediaUrl } from '@/lib/storage';
+import { buildMeta } from '@/lib/seo';
 
 const SITE_URL = (import.meta.env.VITE_SITE_URL || '').replace(/\/$/, '');
 
@@ -30,7 +31,9 @@ function setCanonical(href: string) {
 }
 
 /**
- * Per-page title, description, canonical URL and Open Graph / Twitter tags.
+ * Per-page title, description, canonical URL and Open Graph / Twitter tags at runtime.
+ * The values come from the shared builder in src/lib/seo.ts, which also produces the static
+ * HTML generated at build time (scripts/prerender.mjs), so both always agree.
  * Pass `title` without the site name; it is appended automatically.
  */
 export function Seo({
@@ -51,28 +54,26 @@ export function Seo({
   const { pathname } = useLocation();
 
   useEffect(() => {
-    const siteTitle = settings.seo_title || `${settings.website_name} — ${settings.studio_name}`;
-    const fullTitle = title ? `${title} — ${settings.website_name}` : siteTitle;
-    const desc = description || settings.seo_description || settings.description;
     const origin = SITE_URL || window.location.origin;
-    const url = `${origin}${pathname === '/' ? '' : pathname}` || origin;
-    // Page image → Site Settings share image → built-in default (public/og-image.png).
-    const img = mediaUrl(image ?? settings.og_image_path) ?? `${origin}/og-image.png`;
+    const m = buildMeta({ path: pathname, title, description, image: mediaUrl(image), type, noindex }, settings, origin, mediaUrl(settings.og_image_path));
 
-    document.title = fullTitle;
-    setMeta('name', 'description', desc);
-    setMeta('name', 'robots', noindex ? 'noindex, nofollow' : 'index, follow');
-    setCanonical(url);
-    setMeta('property', 'og:site_name', settings.studio_name);
-    setMeta('property', 'og:title', fullTitle);
-    setMeta('property', 'og:description', desc);
-    setMeta('property', 'og:type', type);
-    setMeta('property', 'og:url', url);
-    setMeta('property', 'og:image', img);
+    document.title = m.title;
+    setMeta('name', 'description', m.description);
+    setMeta('name', 'robots', m.robots);
+    setCanonical(m.canonical);
+    setMeta('property', 'og:site_name', m.siteName);
+    setMeta('property', 'og:type', m.type);
+    setMeta('property', 'og:title', m.title);
+    setMeta('property', 'og:description', m.description);
+    setMeta('property', 'og:url', m.canonical);
+    setMeta('property', 'og:image', m.image);
+    setMeta('property', 'og:image:width', m.imageIsDefault ? '1200' : null);
+    setMeta('property', 'og:image:height', m.imageIsDefault ? '630' : null);
+    setMeta('property', 'og:locale', 'en_US');
     setMeta('name', 'twitter:card', 'summary_large_image');
-    setMeta('name', 'twitter:title', fullTitle);
-    setMeta('name', 'twitter:description', desc);
-    setMeta('name', 'twitter:image', img);
+    setMeta('name', 'twitter:title', m.title);
+    setMeta('name', 'twitter:description', m.description);
+    setMeta('name', 'twitter:image', m.image);
   }, [title, description, image, type, noindex, pathname, settings]);
 
   return null;

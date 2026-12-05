@@ -1,12 +1,13 @@
 import { motion } from 'framer-motion';
 import { Home } from 'lucide-react';
 import { Seo } from '@/components/common/Seo';
+import { PAGE_SEO } from '@/lib/seo';
 import { Button } from '@/components/common/Button';
 
 export default function NotFoundPage({ message }: { message?: string }) {
   return (
     <section className="relative flex min-h-[80dvh] items-center overflow-hidden pt-24">
-      <Seo title="Page not found" noindex />
+      <Seo title={PAGE_SEO.notFound.title} noindex />
       <div
         aria-hidden
         className="grid-lines pointer-events-none absolute inset-0 -z-10 [mask-image:radial-gradient(ellipse_50%_50%_at_50%_50%,black,transparent)]"
@@ -21,7 +22,7 @@ export default function NotFoundPage({ message }: { message?: string }) {
         >
           404
         </motion.p>
-        <h1 className="mt-4 text-3xl font-medium tracking-tight md:text-4xl">This page could not be found</h1>
+        <h1 className="mt-4 text-3xl font-medium tracking-tight md:text-4xl">{PAGE_SEO.notFound.heading}</h1>
         <p className="mx-auto mt-4 max-w-md text-muted">
           {message ?? 'The link may be broken, or the page may have been moved. Let’s get you back on track.'}
         </p>
