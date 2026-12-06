@@ -4,6 +4,7 @@
 //   index.html               home page (correct head + semantic content fallback)
 //   _seo/<page>.html         about, projects, services, process, contact, privacy
 //   _seo/projects/<slug>.html one per PUBLISHED project
+//   _seo/services/<slug>.html one per PUBLISHED service (merged services excepted)
 //   404.html                 served by Netlify with HTTP 404 for unknown URLs (boots the app)
 //   app.html                 the untouched app shell for /admin, /moderator and /questionnaire
 //   _redirects               public/_redirects + one rewrite per generated page
@@ -22,18 +23,27 @@ import { pathToFileURL } from 'node:url';
 import {
   aboutDescription,
   aboutJsonLd,
+  aboutTitle,
   buildMeta,
   DEFAULT_SEO_SETTINGS,
   escapeHtml,
   homeJsonLd,
+  isActiveService,
+  isSelfExampleService,
   MAIN_NAV,
   mediaPublicUrl,
   PAGE_SEO,
   privacyDescription,
   projectJsonLd,
+  projectServiceSlugs,
   PUBLIC_ROUTES,
   renderHeadTags,
+  relatedServiceSlugs,
   renderJsonLd,
+  serviceJsonLd,
+  serviceProjectSlugs,
+  servicePath,
+  serviceSeo,
   servicesJsonLd,
   socialProfileUrls,
 } from '../src/lib/seo.ts';
@@ -60,6 +70,10 @@ const nav = (studio) =>
   `<header><a href="/">${escapeHtml(studio)}</a><nav aria-label="Main">${MAIN_NAV.map((n) => `<a href="${n.to}">${escapeHtml(n.label)}</a>`).join(' ')}</nav></header>`;
 const shell = (studio, main) => `<div data-prerendered="true">${nav(studio)}<main id="main">${main}</main></div>`;
 const p = (text) => (text ? `<p>${escapeHtml(text)}</p>` : '');
+/** Paragraphs split on blank lines, exactly like the pages (paragraphs() in src/lib/utils.ts). */
+const paras = (text) => String(text ?? '').split(/\n\s*\n/).map((t) => t.trim()).filter(Boolean).map(p).join('');
+const list = (items) => (Array.isArray(items) && items.length ? `<ul>${items.map((t) => `<li>${escapeHtml(t)}</li>`).join('')}</ul>` : '');
+const links = (items) => (items.length ? `<ul>${items.map(([href, label]) => `<li><a href="${href}">${escapeHtml(label)}</a></li>`).join('')}</ul>` : '');
 
 /**
  * Pure: returns { files: { [path]: content }, rewrites: string[] }.
@@ -74,7 +88,12 @@ export function buildSite({ template, data, origin, supabaseUrl = '', bucket = '
   const profile = data.profile ?? null;
   const name = profile?.full_name || s.website_name;
   const projects = (data.projects ?? []).filter((x) => x.status === undefined || x.status === 'published').filter((x) => SLUG.test(x.slug));
-  const services = data.services ?? [];
+  // Merged services (e.g. responsive-web-design) have no page: their URL redirects to the service they joined.
+  const services = (data.services ?? []).filter((x) => isActiveService(x.slug));
+  const serviceSlugs = services.map((x) => x.slug);
+  const projectSlugs = projects.map((x) => x.slug);
+  const serviceBySlug = new Map(services.map((x) => [x.slug, x]));
+  const projectBySlug = new Map(projects.map((x) => [x.slug, x]));
 
   // Structured data context: only public Site Settings and the public profile. The social links in
   // Site Settings are the founder's personal profiles, so they belong to the Person (sameAs).
@@ -118,19 +137,21 @@ export function buildSite({ template, data, origin, supabaseUrl = '', bucket = '
         : ''),
     services:
       `<h1>${escapeHtml(PAGE_SEO.services.heading)}</h1>${p(PAGE_SEO.services.intro)}` +
-      services.map((x) => `<section><h2>${escapeHtml(x.title)}</h2>${p(x.summary)}</section>`).join(''),
+      (services.length
+        ? `<ul>${services.map((x) => `<li><a href="${servicePath(x.slug)}">${escapeHtml(x.title)}</a>${p(x.summary)}</li>`).join('')}</ul>`
+        : ''),
     process: `<h1>${escapeHtml(PAGE_SEO.process.heading)}</h1>${p(PAGE_SEO.process.intro)}`,
     contact: `<h1>${escapeHtml(PAGE_SEO.contact.heading)}</h1>${p(PAGE_SEO.contact.intro)}`,
     privacy: `<h1>${escapeHtml(PAGE_SEO.privacy.heading)}</h1>${p(PAGE_SEO.privacy.intro)}`,
   };
   const metas = {
     home: meta({ path: '/' }),
-    about: meta({ path: '/about', title: PAGE_SEO.about.title, description: aboutDescription(s, profile, name), image: media(profile?.avatar_path) }),
+    about: meta({ path: '/about', title: aboutTitle(name), description: aboutDescription(s, name), image: media(profile?.avatar_path) }),
     projects: meta({ path: '/projects', title: PAGE_SEO.projects.title, description: PAGE_SEO.projects.description }),
     services: meta({ path: '/services', title: PAGE_SEO.services.title, description: PAGE_SEO.services.description }),
     process: meta({ path: '/process', title: PAGE_SEO.process.title, description: PAGE_SEO.process.description }),
     contact: meta({ path: '/contact', title: PAGE_SEO.contact.title, description: PAGE_SEO.contact.description }),
-    privacy: meta({ path: '/privacy', title: PAGE_SEO.privacy.title, description: privacyDescription(s.website_name) }),
+    privacy: meta({ path: '/privacy', title: PAGE_SEO.privacy.title, description: privacyDescription(s.studio_name) }),
   };
 
   for (const r of PUBLIC_ROUTES) {
@@ -140,7 +161,9 @@ export function buildSite({ template, data, origin, supabaseUrl = '', bucket = '
   for (const x of projects) {
     const body =
       `<article><h1>${escapeHtml(x.title)}</h1>${p(x.short_description)}` +
-      (x.technologies?.length ? `<ul>${x.technologies.map((t) => `<li>${escapeHtml(t)}</li>`).join('')}</ul>` : '') +
+      list(x.technologies) +
+      paras(x.full_description) +
+      links(projectServiceSlugs(x.slug, serviceSlugs).map((slug) => [servicePath(slug), serviceBySlug.get(slug).title])) +
       `<p><a href="/projects">All projects</a></p></article>`;
     const m = meta({ path: `/projects/${x.slug}`, title: x.title, description: x.short_description, image: media(x.cover_image_path), type: 'article' });
     const structured = projectJsonLd(ld, {
@@ -156,15 +179,36 @@ export function buildSite({ template, data, origin, supabaseUrl = '', bucket = '
     add(`/projects/${x.slug}`, `_seo/projects/${x.slug}.html`, page(template, m, shell(studio, body), renderJsonLd(structured, `/projects/${x.slug}`)));
   }
 
+  for (const x of services) {
+    const path = servicePath(x.slug);
+    const seo = serviceSeo(x);
+    const examples = serviceProjectSlugs(x.slug, projectSlugs).map((slug) => [`/projects/${slug}`, projectBySlug.get(slug).title]);
+    const related = relatedServiceSlugs(x.slug, serviceSlugs).map((slug) => [servicePath(slug), serviceBySlug.get(slug).title]);
+    const section = (title, html) => (html ? `<h2>${escapeHtml(title)}</h2>${html}` : '');
+    const body =
+      `<article><nav aria-label="Breadcrumb"><a href="/">Home</a> / <a href="/services">Services</a></nav>` +
+      `<h1>${escapeHtml(x.title)}</h1>${p(x.summary)}${paras(x.description)}` +
+      section("What's included", list(x.features)) +
+      section('Benefits', list(x.benefits)) +
+      section('How it works', '<p>Scope, timeline and price are agreed in writing before any work begins. <a href="/process">See the full process</a>.</p>') +
+      section('Example projects', links(examples)) +
+      (isSelfExampleService(x.slug) ? p(`The ${studio} website you are on is an example: I designed and built it.`) : '') +
+      section('Related services', links(related)) +
+      `<p><a href="/contact">Discuss this service</a></p></article>`;
+    const m = meta({ path, title: seo.title, description: seo.description });
+    const structured = serviceJsonLd(ld, { slug: x.slug, title: x.title, summary: x.summary });
+    add(path, `_seo${path}.html`, page(template, m, shell(studio, body), renderJsonLd(structured, path)));
+  }
+
   // 404 (status set by Netlify); the app boots and renders its own not-found page.
   const notFound = meta({ path: '/404', title: PAGE_SEO.notFound.title, noindex: true });
   files['404.html'] = page(template, notFound, shell(studio, `<h1>${escapeHtml(PAGE_SEO.notFound.heading)}</h1><p><a href="/">Back to the home page</a></p>`))
     .replace(/<link rel="canonical"[^>]*>\s*/, '')
     .replace(/<meta property="og:url"[^>]*>\s*/, '');
 
-  // Which project pages exist in this build: the sitemap function lists only these, so it never
-  // advertises a URL that would answer 404 (public slugs only; disallowed in robots.txt).
-  files['_seo/pages.json'] = `${JSON.stringify({ projects: projects.map((x) => x.slug) })}\n`;
+  // Which project and service pages exist in this build: the sitemap function lists only these, so
+  // it never advertises a URL that would answer 404 (public slugs only; disallowed in robots.txt).
+  files['_seo/pages.json'] = `${JSON.stringify({ projects: projectSlugs, services: serviceSlugs })}\n`;
 
   // App shell for private routes: untouched template, never indexable.
   files['app.html'] = template.replace('</head>', '  <meta name="robots" content="noindex, nofollow" />\n  </head>');
@@ -183,8 +227,8 @@ async function fetchPublicData(supabaseUrl, anonKey) {
   const [settings, profiles, projects, services] = await Promise.all([
     get('site_settings?select=*&id=eq.1'),
     get('profiles?select=full_name,professional_title,short_intro,avatar_path,technologies,updated_at&is_public=eq.true&limit=1'),
-    get('projects?select=slug,title,short_description,cover_image_path,technologies,project_type,published_at,status,updated_at,category:categories(name)&status=eq.published&order=display_order.asc,published_at.desc'),
-    get('services?select=slug,title,summary,display_order,updated_at&is_published=eq.true&order=display_order.asc'),
+    get('projects?select=slug,title,short_description,full_description,cover_image_path,technologies,project_type,published_at,status,updated_at,category:categories(name)&status=eq.published&order=display_order.asc,published_at.desc'),
+    get('services?select=slug,title,summary,description,benefits,features,display_order,updated_at&is_published=eq.true&order=display_order.asc'),
   ]);
   return { settings: settings[0] ?? null, profile: profiles[0] ?? null, projects, services };
 }
@@ -238,7 +282,7 @@ async function main() {
   const robotsPath = join(dist, 'robots.txt');
   writeFileSync(robotsPath, readFileSync(robotsPath, 'utf8').replace(/^Sitemap:.*$/m, `Sitemap: ${origin}/sitemap.xml`));
 
-  console.log(`[prerender] ${Object.keys(files).length} files: ${rewrites.length} public pages (${data.projects.length} projects), 404.html, app.html.`);
+  console.log(`[prerender] ${Object.keys(files).length} files: ${rewrites.length} public pages (${data.projects.length} projects, ${JSON.parse(files['_seo/pages.json']).services.length} services), 404.html, app.html.`);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) await main();

@@ -50,7 +50,7 @@ export default function PrivacyPage() {
 
   return (
     <>
-      <Seo title={PAGE_SEO.privacy.title} description={privacyDescription(settings.website_name)} />
+      <Seo title={PAGE_SEO.privacy.title} description={privacyDescription(settings.studio_name)} />
       <PageHeader
         eyebrow="Legal"
         title={

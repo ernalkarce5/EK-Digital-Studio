@@ -31,6 +31,20 @@ export const CONTACT_PROJECT_TYPES = [
   'Other',
 ] as const;
 
+/** A service's closest contact-form project type (prefilled via /contact?type=…). */
+const SERVICE_CONTACT_TYPES: Record<string, (typeof CONTACT_PROJECT_TYPES)[number]> = {
+  'booking-reservation-systems': 'Booking System',
+  'custom-web-applications': 'Custom Web Application',
+  'website-maintenance': 'Website Maintenance',
+  'portfolio-website-design': 'Website Design',
+};
+
+export function serviceContactPath(service: { slug: string; title: string }): string {
+  const type =
+    SERVICE_CONTACT_TYPES[service.slug] ?? (CONTACT_PROJECT_TYPES as readonly string[]).find((t) => t === service.title);
+  return type ? `/contact?type=${encodeURIComponent(type)}` : '/contact';
+}
+
 export const CONTACT_BUDGETS = [
   'Under €1,000',
   '€1,000 – €3,000',

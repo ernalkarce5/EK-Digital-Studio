@@ -56,7 +56,7 @@ const staticValues = (html: string) => {
 };
 
 test.describe('Static SEO HTML and the running app', () => {
-  for (const path of ['/', '/about', '/projects', '/projects/harbor-apartments', '/services', '/process', '/contact', '/privacy']) {
+  for (const path of ['/', '/about', '/projects', '/projects/harbor-apartments', '/services', '/services/website-design', '/process', '/contact', '/privacy']) {
     test(`${path}: the app starts from the generated HTML and keeps identical metadata`, async ({ page, mock, consoleErrors }) => {
       const { files } = generate(mock);
       const html = files[fileFor(path)];
@@ -129,7 +129,7 @@ const serve = async (page: Page, path: string, html: string, headers: Record<str
   page.route(`${ORIGIN}${path}`, (r) => r.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', headers, body: html }));
 
 test.describe('Structured data (JSON-LD)', () => {
-  for (const path of ['/', '/about', '/services', '/projects/harbor-apartments']) {
+  for (const path of ['/', '/about', '/services', '/services/booking-reservation-systems', '/projects/harbor-apartments']) {
     test(`${path}: JSON-LD is in the raw HTML, survives app start and matches the visible page`, async ({ page, mock, consoleErrors }) => {
       const { files } = generate(mock);
       const html = files[fileFor(path)];
@@ -165,12 +165,28 @@ test.describe('Structured data (JSON-LD)', () => {
         for (const url of person.sameAs as string[]) await expect(page.locator(`a[href="${url}"]`).first()).toBeAttached(); // the same profiles are linked
       }
       if (path === '/services') {
-        const services = nodes.filter((n) => n['@type'] === 'Service');
-        expect(services.length).toBeGreaterThan(0);
-        for (const s of services) {
-          await expect(page.getByRole('heading', { name: String(s.name), exact: true }).first()).toBeVisible();
-          await expect(page.locator(`[id="${String(s['@id']).split('#')[1]}"]`)).toBeAttached(); // the anchor exists
+        // An ItemList of links to the service pages; the Service entities live on those pages.
+        expect(nodes.filter((n) => n['@type'] === 'Service')).toHaveLength(0);
+        const list = nodes.find((n) => n['@type'] === 'ItemList') as unknown as { itemListElement: Array<{ name: string; url: string }> };
+        expect(list.itemListElement.map((i) => i.name)).not.toContain('Responsive Web Design'); // merged
+        expect(list.itemListElement).toHaveLength(6);
+        for (const it of list.itemListElement) {
+          await expect(page.getByRole('heading', { name: it.name, exact: true }).first()).toBeVisible();
+          await expect(page.locator(`a[href="${it.url.slice(ORIGIN.length)}"]`).first()).toBeAttached(); // linked on the page
         }
+      }
+      if (path === '/services/booking-reservation-systems') {
+        const service = nodes.find((n) => n['@type'] === 'Service')!;
+        expect(service.name).toBe(h1);
+        expect(service.url).toBe(await page.locator('link[rel="canonical"]').getAttribute('href'));
+        expect(service['@id']).toBe(`${ORIGIN}/services/booking-reservation-systems#service`);
+        await expect(page.getByText(String(service.description), { exact: true }).first()).toBeVisible();
+        const crumbs = nodes.find((n) => n['@type'] === 'BreadcrumbList') as unknown as { itemListElement: Array<{ name: string; item: string }> };
+        expect(crumbs.itemListElement.map((i) => i.item)).toEqual([`${ORIGIN}/`, `${ORIGIN}/services`, `${ORIGIN}/services/booking-reservation-systems`]);
+        // The visible breadcrumb shows the same trail.
+        const nav = page.getByRole('navigation', { name: 'Breadcrumb' });
+        for (const it of crumbs.itemListElement.slice(0, 2)) await expect(nav.getByRole('link', { name: it.name })).toBeVisible();
+        await expect(nav.getByText(crumbs.itemListElement[2].name)).toBeVisible();
       }
       if (path === '/') {
         const org = nodes.find((n) => n['@type'] === 'Organization')!;
@@ -193,6 +209,19 @@ test.describe('Structured data (JSON-LD)', () => {
     await page.getByRole('link', { name: 'Back to Projects' }).click();
     await expect(page).toHaveURL(`${ORIGIN}/projects`);
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    expect(await ldOf(page)).toHaveLength(0);
+  });
+
+  test('navigating from a service page to a related service drops the first page JSON-LD', async ({ page, mock }) => {
+    const { files } = generate(mock);
+    expect(files['_seo/services/responsive-web-design.html']).toBeUndefined(); // merged: no page
+    await serve(page, '/services/booking-reservation-systems', files['_seo/services/booking-reservation-systems.html']);
+    await page.goto('/services/booking-reservation-systems');
+    await expect(page.locator('[data-prerendered]')).toHaveCount(0);
+    expect(await ldOf(page)).toHaveLength(1);
+    await page.getByRole('navigation', { name: 'Related services' }).getByRole('link', { name: /Custom Web Applications/ }).click();
+    await expect(page).toHaveURL(`${ORIGIN}/services/custom-web-applications`);
+    await expect(page.getByRole('heading', { level: 1, name: 'Custom Web Applications' })).toBeVisible();
     expect(await ldOf(page)).toHaveLength(0);
   });
 

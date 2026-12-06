@@ -30,11 +30,11 @@ test.describe('Public website', () => {
     await page.goto('/');
     const nav = page.getByRole('navigation', { name: 'Main' });
     const expected: Array<[string, RegExp, RegExp]> = [
-      ['About', /\/about$/, /^About — Ernal Karce$/],
-      ['Projects', /\/projects$/, /^Projects — Ernal Karce$/],
-      ['Services', /\/services$/, /^Services — Ernal Karce$/],
-      ['Process', /\/process$/, /^Development Process — Ernal Karce$/],
-      ['Contact', /\/contact$/, /^Contact — Ernal Karce$/],
+      ['About', /\/about$/, /^About Ernal Karce, Web Developer — EK Digital Studio$/],
+      ['Projects', /\/projects$/, /^Web Design & Development Portfolio — EK Digital Studio$/],
+      ['Services', /\/services$/, /^Web Design & Development Services — EK Digital Studio$/],
+      ['Process', /\/process$/, /^Web Design & Development Process — EK Digital Studio$/],
+      ['Contact', /\/contact$/, /^Start Your Website Project — EK Digital Studio$/],
       ['Home', /\/$/, /^Ernal Karce — EK Digital Studio$/],
     ];
     for (const [label, url, title] of expected) {
@@ -94,7 +94,7 @@ test.describe('Public website', () => {
     await page.getByRole('link', { name: 'View details: Harbor Apartments' }).click();
     await expect(page).toHaveURL(/\/projects\/harbor-apartments$/);
     await expect(page.getByRole('heading', { level: 1, name: 'Harbor Apartments' })).toBeVisible();
-    await expect(page).toHaveTitle('Harbor Apartments — Ernal Karce');
+    await expect(page).toHaveTitle('Harbor Apartments — EK Digital Studio');
     await expect(page.getByText(/This is a demo project/)).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Objectives' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Implemented functionality' })).toBeVisible();
@@ -121,6 +121,39 @@ test.describe('Public website', () => {
     expect(consoleErrors).toEqual([]);
   });
 
+  test("project notices: Shrek's BBQ gets its own unofficial-concept notice, other demos keep the generic one", async ({ page, mock, consoleErrors }) => {
+    const SHREK = 'shrek-s-bbq-premium-restaurant-website';
+    mock.db.projects.push({
+      ...mock.db.projects[0], id: 'shrek', slug: SHREK, title: "Shrek's BBQ Restaurant Website", is_featured: false, display_order: 50,
+    });
+    const generic =
+      'This is a demo project, built to demonstrate design and development capabilities. It is not commissioned client work, and any business names or content shown are illustrative.';
+    const shrek =
+      "This is an unofficial website concept, created independently by EK Digital Studio for portfolio demonstration purposes. It was not commissioned, approved, or endorsed by Shrek's BBQ, and Shrek's BBQ is not a client.";
+
+    for (const width of [1280, 375]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/projects/${SHREK}`);
+      await expect(page.getByRole('heading', { level: 1, name: "Shrek's BBQ Restaurant Website" })).toBeVisible();
+      const notice = page.getByText(shrek, { exact: true });
+      await expect(notice).toBeVisible();
+      await expect(notice).toHaveClass(/border-warning/);
+      await expect(page.getByText(/This is a demo project/)).toHaveCount(0);
+      await expect(page.getByText(/illustrative/)).toHaveCount(0);
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      expect(overflow).toBeLessThanOrEqual(0);
+    }
+
+    // Other demo projects: generic notice, unchanged.
+    await page.goto('/projects/harbor-apartments');
+    await expect(page.getByText(generic, { exact: true })).toBeVisible();
+    await expect(page.getByText(/Shrek/)).toHaveCount(0);
+    // Non-demo projects: no notice.
+    await page.goto('/projects/studio-barber');
+    await expect(page.getByText(/This is a demo project|unofficial website concept/)).toHaveCount(0);
+    expect(consoleErrors).toEqual([]);
+  });
+
   test('draft and unknown project slugs render the 404 page', async ({ page, mock }) => {
     void mock;
     await page.goto('/projects/secret-draft');
@@ -132,21 +165,70 @@ test.describe('Public website', () => {
     await expect(page).toHaveURL(/\/$/);
   });
 
-  test('services page: overview, grouped details, jump links', async ({ page, mock }) => {
+  test('services page: grouped overview linking to each service page; merged service hidden; old anchors kept', async ({ page, mock }) => {
     void mock;
     await page.goto('/services');
+    // 7 published services in the mock, one of which (Responsive Web Design) is merged into Website Design.
     const overview = page.getByRole('navigation', { name: 'Services overview' });
-    await expect(overview.getByRole('link')).toHaveCount(7);
-    await expect(page.locator('[data-service]')).toHaveCount(7);
+    await expect(overview.getByRole('link')).toHaveCount(6);
+    await expect(page.locator('[data-service]')).toHaveCount(6);
+    await expect(page.getByText('Responsive Web Design')).toHaveCount(0);
     for (const group of ['Design', 'Build', 'Care & support']) {
       await expect(page.getByRole('heading', { level: 2, name: group, exact: true })).toBeVisible();
     }
-    await overview.getByRole('link', { name: /Website Maintenance/ }).click();
-    await expect(page).toHaveURL(/#website-maintenance$/);
-    await expect(page.locator('#website-maintenance')).toBeInViewport();
+    await expect(page.locator('#website-maintenance')).toBeAttached(); // /services#slug links keep working
     await page.locator('#booking-reservation-systems').getByRole('link', { name: 'Discuss this service' }).click();
     await expect(page).toHaveURL(/\/contact\?type=Booking(%20|\+)System/);
     await expect(page.getByLabel('Project type')).toHaveValue('Booking System');
+    await page.goto('/services');
+    await overview.getByRole('link', { name: 'Website Maintenance' }).click();
+    await expect(page).toHaveURL(/\/services\/website-maintenance$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Website Maintenance' })).toBeVisible();
+  });
+
+  test('service page: breadcrumb, details, process, published examples, related services, contact', async ({ page, mock, consoleErrors }) => {
+    // Studio Barber stands in for the Blackstyle project (a configured example of booking systems);
+    // Harbor Apartments stands in for Velora, but as a draft, so it must not be shown.
+    mock.db.projects[1].slug = 'blackstyle-barbershop';
+    mock.db.projects[0].slug = 'veloradrive-rent-a-car';
+    mock.db.projects[0].status = 'draft';
+    await page.goto('/services/booking-reservation-systems');
+    await expect(page.getByRole('heading', { level: 1, name: 'Booking & Reservation Systems' })).toBeVisible();
+    await expect(page).toHaveTitle('Online Booking & Reservation Systems — EK Digital Studio');
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'http://localhost:4174/services/booking-reservation-systems');
+    const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
+    await expect(crumbs.getByRole('link', { name: 'Home' })).toHaveAttribute('href', '/');
+    await expect(crumbs.getByRole('link', { name: 'Services' })).toHaveAttribute('href', '/services');
+    await expect(crumbs.getByText('Booking & Reservation Systems')).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('heading', { name: "What's included" })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Benefits' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'See the full process' })).toHaveAttribute('href', '/process');
+    await expect(page.getByRole('link', { name: 'View details: Studio Barber' })).toHaveAttribute('href', '/projects/blackstyle-barbershop');
+    await expect(page.getByRole('link', { name: 'View details: Harbor Apartments' })).toHaveCount(0);
+    const related = page.getByRole('navigation', { name: 'Related services' });
+    await expect(related.getByRole('link')).toHaveCount(2);
+    await expect(related.getByRole('link', { name: /Custom Web Applications/ })).toHaveAttribute('href', '/services/custom-web-applications');
+    await page.getByRole('link', { name: 'Discuss this service' }).click();
+    await expect(page.getByLabel('Project type')).toHaveValue('Booking System');
+
+    // The project page links back to the services it is an example of.
+    await page.goto('/projects/blackstyle-barbershop');
+    await expect(page.getByRole('heading', { name: 'Related services' })).toBeVisible();
+    await page.getByRole('link', { name: /Booking & Reservation Systems/ }).click();
+    await expect(page).toHaveURL(/\/services\/booking-reservation-systems$/);
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test('service pages: unknown and unpublished services render the 404 page; the merged service redirects', async ({ page, mock }) => {
+    mock.db.services.find((s) => s.slug === 'website-maintenance')!.is_published = false;
+    for (const path of ['/services/website-maintenance', '/services/no-such-service']) {
+      await page.goto(path);
+      await expect(page.getByRole('heading', { name: 'This page could not be found' })).toBeVisible();
+      await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex, nofollow');
+    }
+    await page.goto('/services/responsive-web-design');
+    await expect(page).toHaveURL(/\/services\/website-design$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Website Design' })).toBeVisible();
   });
 
   test('contact form validates, submits to the RPC and confirms', async ({ page, mock, consoleErrors }) => {
@@ -232,7 +314,7 @@ test.describe('Public website', () => {
     await page.goto('/');
     await page.locator('footer').getByRole('link', { name: 'Privacy Policy' }).click();
     await expect(page).toHaveURL(/\/privacy$/);
-    await expect(page).toHaveTitle('Privacy Policy — Ernal Karce');
+    await expect(page).toHaveTitle('Privacy Policy — EK Digital Studio');
     await expect(page.getByRole('heading', { level: 1 })).toContainText('Privacy');
     for (const h of ['Who is responsible', 'Contact form', 'Cookies and local storage', 'Service providers', 'Your rights']) {
       await expect(page.getByRole('heading', { level: 2, name: h })).toBeVisible();

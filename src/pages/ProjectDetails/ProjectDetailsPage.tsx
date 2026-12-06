@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { motion } from 'framer-motion';
-import { ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, ExternalLink, Info, LayoutGrid } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronLeft, ChevronRight, ExternalLink, Info, LayoutGrid } from 'lucide-react';
 import { Seo } from '@/components/common/Seo';
 import { Button } from '@/components/common/Button';
 import { ProjectTypeBadge } from '@/components/common/Badge';
@@ -12,12 +12,31 @@ import { ErrorState, Skeleton } from '@/components/common/Feedback';
 import { CtaSection } from '@/components/common/CtaSection';
 import { useAsync } from '@/hooks/useAsync';
 import { getPublishedProject } from '@/services/projects';
+import { listServicesForProject, type ServiceLink } from '@/services/studioServices';
+import { servicePath } from '@/lib/seo';
 import { PROJECT_TYPE_HINTS } from '@/lib/constants';
 import { cn, formatDate, isSafeHttpUrl, paragraphs } from '@/lib/utils';
 import { mediaUrl } from '@/lib/storage';
 import NotFoundPage from '@/pages/NotFound/NotFoundPage';
 
 const EASE = [0.16, 1, 0.3, 1] as const;
+
+/**
+ * Project-specific notices, keyed by the project's stable slug. They replace the generic demo notice
+ * for projects that use a real business as their subject. Every other demo project keeps the generic notice.
+ */
+const PROJECT_NOTICES: Readonly<Record<string, string>> = {
+  'shrek-s-bbq-premium-restaurant-website':
+    "This is an unofficial website concept, created independently by EK Digital Studio for portfolio demonstration purposes. It was not commissioned, approved, or endorsed by Shrek's BBQ, and Shrek's BBQ is not a client.",
+};
+
+function projectNotice(slug: string, type: string): string | null {
+  if (Object.hasOwn(PROJECT_NOTICES, slug)) return PROJECT_NOTICES[slug];
+  if (type === 'demo') {
+    return 'This is a demo project, built to demonstrate design and development capabilities. It is not commissioned client work, and any business names or content shown are illustrative.';
+  }
+  return null;
+}
 
 function Gallery({ images, title }: { images: string[]; title: string }) {
   const [index, setIndex] = useState<number | null>(null);
@@ -96,9 +115,39 @@ function ListBlock({ title, items }: { title: string; items: string[] }) {
   );
 }
 
+/** The services this project is an example of (published services only). */
+function RelatedServices({ services }: { services: ServiceLink[] }) {
+  if (!services.length) return null;
+  return (
+    <Reveal as="section" className="border-t border-line pt-8" aria-labelledby="project-services">
+      <h2 id="project-services" className="text-xl font-medium tracking-tight">
+        Related services
+      </h2>
+      <ul className="mt-5 grid gap-3 sm:grid-cols-2">
+        {services.map((s) => (
+          <li key={s.slug}>
+            <Link
+              to={servicePath(s.slug)}
+              className="group flex h-full items-start justify-between gap-3 rounded-lg border border-line p-4 transition-colors hover:border-line-strong hover:bg-card"
+            >
+              <span>
+                <span className="block font-medium">{s.title}</span>
+                <span className="mt-1 block text-sm leading-relaxed text-muted">{s.summary}</span>
+              </span>
+              <ArrowUpRight className="mt-1 size-4 shrink-0 text-muted transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" aria-hidden />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </Reveal>
+  );
+}
+
 export default function ProjectDetailsPage() {
   const { slug = '' } = useParams();
   const { data, loading, error, publicError, reload } = useAsync(() => getPublishedProject(slug), [slug]);
+  // Secondary content: if it cannot be loaded, the project page simply shows no related services.
+  const { data: services } = useAsync(() => listServicesForProject(slug), [slug]);
 
   if (loading) {
     return (
@@ -121,6 +170,7 @@ export default function ProjectDetailsPage() {
 
   const { project, previous, next } = data;
   const description = paragraphs(project.full_description);
+  const notice = projectNotice(project.slug, project.project_type);
 
   return (
     <>
@@ -219,11 +269,10 @@ export default function ProjectDetailsPage() {
           </aside>
 
           <div className="space-y-12 lg:col-span-8">
-            {project.project_type === 'demo' && (
+            {notice && (
               <p className="flex gap-3 rounded-xl border border-warning/30 bg-warning/[0.06] p-4 text-sm leading-relaxed text-muted">
                 <Info className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
-                This is a demo project, built to demonstrate design and development capabilities. It is not commissioned
-                client work, and any business names or content shown are illustrative.
+                {notice}
               </p>
             )}
             {description.length > 0 && (
@@ -240,6 +289,7 @@ export default function ProjectDetailsPage() {
             )}
             <ListBlock title="Objectives" items={project.objectives} />
             <ListBlock title="Implemented functionality" items={project.features} />
+            <RelatedServices services={services ?? []} />
           </div>
         </div>
 
