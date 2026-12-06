@@ -106,7 +106,7 @@ export default function ProjectsPage() {
         eyebrow="Portfolio"
         title={
           <>
-            Selected <em>projects</em>
+            Website and web application <em>projects</em>
           </>
         }
         description={PAGE_SEO.projects.intro}

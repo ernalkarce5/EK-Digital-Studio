@@ -18,6 +18,7 @@ import { listFeaturedProjects, listPublishedProjects } from '@/services/projects
 import { listPublishedServices } from '@/services/studioServices';
 import { listPublishedTestimonials } from '@/services/testimonials';
 import { PROCESS_OVERVIEW } from '@/lib/constants';
+import { servicePath } from '@/lib/seo';
 import { mediaUrl } from '@/lib/storage';
 
 const EASE = [0.16, 1, 0.3, 1] as const;
@@ -212,6 +213,11 @@ function ServicesOverview() {
           </span>
         }
         description="From a first website to custom booking platforms. Each engagement is scoped to what your business actually needs."
+        action={
+          <Button to="/services" variant="secondary" arrow>
+            All services
+          </Button>
+        }
       />
       <div className="mt-14">
         {loading ? (
@@ -233,7 +239,7 @@ function ServicesOverview() {
             {services.map((s, i) => (
               <Reveal as="li" solid key={s.id} delay={(i % 3) * 0.06} className="bg-bg" innerClassName="h-full">
                 <Link
-                  to={`/services#${s.slug}`}
+                  to={servicePath(s.slug)}
                   className="group flex h-full flex-col p-7 transition-colors duration-300 hover:bg-card md:p-9"
                 >
                   <div className="flex items-start justify-between">
@@ -271,7 +277,7 @@ function ProcessOverview() {
         }
         action={
           <Button to="/process" variant="secondary" arrow>
-            How we work
+            How I work
           </Button>
         }
       />

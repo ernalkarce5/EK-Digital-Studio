@@ -30,6 +30,12 @@ export async function listFeaturedProjects(limit = 4): Promise<ProjectWithCatego
   return unwrap(res) as ProjectWithCategory[];
 }
 
+/** Published projects with the given slugs (unpublished slugs are simply not returned). */
+export async function listPublishedProjectsBySlugs(slugs: string[]): Promise<ProjectWithCategory[]> {
+  const res = await publicDb().from('projects').select(WITH_CATEGORY).eq('status', 'published').in('slug', slugs);
+  return unwrap(res) as ProjectWithCategory[];
+}
+
 export interface ProjectDetailsResult {
   project: ProjectWithCategory | null;
   previous: Pick<Project, 'slug' | 'title'> | null;

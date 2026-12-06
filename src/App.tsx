@@ -16,6 +16,7 @@ const AboutPage = lazy(() => import('@/pages/About/AboutPage'));
 const ProjectsPage = lazy(() => import('@/pages/Projects/ProjectsPage'));
 const ProjectDetailsPage = lazy(() => import('@/pages/ProjectDetails/ProjectDetailsPage'));
 const ServicesPage = lazy(() => import('@/pages/Services/ServicesPage'));
+const ServiceDetailsPage = lazy(() => import('@/pages/ServiceDetails/ServiceDetailsPage'));
 const ProcessPage = lazy(() => import('@/pages/Process/ProcessPage'));
 const ContactPage = lazy(() => import('@/pages/Contact/ContactPage'));
 const PrivacyPage = lazy(() => import('@/pages/Privacy/PrivacyPage'));
@@ -70,6 +71,7 @@ const router = createBrowserRouter([
       { path: 'projects', element: page(<ProjectsPage />) },
       { path: 'projects/:slug', element: page(<ProjectDetailsPage />) },
       { path: 'services', element: page(<ServicesPage />) },
+      { path: 'services/:slug', element: page(<ServiceDetailsPage />) },
       { path: 'process', element: page(<ProcessPage />) },
       { path: 'contact', element: page(<ContactPage />) },
       { path: 'privacy', element: page(<PrivacyPage />) },

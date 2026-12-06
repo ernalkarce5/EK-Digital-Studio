@@ -1,6 +1,7 @@
 import { UserRound } from 'lucide-react';
 import { Seo } from '@/components/common/Seo';
-import { aboutDescription, PAGE_SEO } from '@/lib/seo';
+import { aboutDescription, aboutTitle } from '@/lib/seo';
+import { Button } from '@/components/common/Button';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Reveal } from '@/components/common/Reveal';
 import { SmartImage } from '@/components/common/SmartImage';
@@ -36,7 +37,7 @@ export default function AboutPage() {
 
   return (
     <>
-      <Seo title={PAGE_SEO.about.title} description={aboutDescription(settings, profile, name)} image={profile?.avatar_path} />
+      <Seo title={aboutTitle(name)} description={aboutDescription(settings, name)} image={profile?.avatar_path} />
       <PageHeader
         eyebrow="About"
         title={
@@ -132,6 +133,24 @@ export default function AboutPage() {
             )}
           </>
         )}
+
+        <Reveal as="section" className="mt-20 border-t border-line pt-10 md:mt-28" aria-labelledby="about-work">
+          <h2 id="about-work" className="text-2xl font-medium tracking-tight md:text-[28px]">
+            What I can do for you
+          </h2>
+          <p className="mt-4 max-w-2xl text-[17px] leading-relaxed text-muted">
+            See the services I offer, from website design and development to booking systems and custom web applications, or browse the
+            projects I have built.
+          </p>
+          <div className="mt-8 flex flex-wrap gap-3">
+            <Button to="/services" arrow>
+              View services
+            </Button>
+            <Button to="/projects" variant="secondary">
+              Browse projects
+            </Button>
+          </div>
+        </Reveal>
       </div>
 
       <CtaSection title="Let's build something useful." />

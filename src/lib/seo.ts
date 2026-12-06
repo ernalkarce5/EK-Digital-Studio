@@ -30,13 +30,13 @@ export const DEFAULT_SEO_SETTINGS: SeoSettings = {
   tagline: 'Web Developer & Digital Solutions Designer',
   description:
     'Ernal Karce designs and builds fast, considered websites and web applications for individuals, startups and growing businesses.',
-  hero_heading: 'We Build Digital Experiences That Move Businesses Forward.',
+  hero_heading: 'Websites and web applications that move your business forward.',
   hero_subheading:
-    'Design-led websites and web applications, built carefully from first sketch to launch, for people who want their online presence to work as hard as they do.',
+    "I'm Ernal Karce, founder of EK Digital Studio. I design and build fast, responsive websites, booking systems and custom web applications, from the first sketch to launch.",
   og_image_path: null,
-  seo_title: 'Ernal Karce — EK Digital Studio',
+  seo_title: 'Custom Website Design & Development — EK Digital Studio',
   seo_description:
-    'Web design and development studio of Ernal Karce. Websites, booking systems and custom web applications built with care.',
+    'EK Digital Studio is the web design and development studio of Ernal Karce: custom websites, booking systems and web applications, from sketch to launch.',
 };
 
 /** Main navigation (same order and labels as the site's navbar). */
@@ -89,33 +89,35 @@ export const isPrivatePath = (path: string): boolean =>
  * these same strings, so the generated HTML and the live page cannot drift apart.
  */
 export const PAGE_SEO = {
-  about: { title: 'About' },
   projects: {
-    title: 'Projects',
-    heading: 'Selected projects',
+    title: 'Web Design & Development Portfolio',
+    heading: 'Website and web application projects',
     intro:
       'Websites, booking systems and web applications. Each project is labelled as a client, personal or demo project, so you always know what you are looking at.',
     description:
-      'Portfolio of websites, booking systems and web applications by Ernal Karce. Demo, personal and client projects are clearly labelled.',
+      'Website and web application projects for restaurants, barbershops, gyms, car rental and more, each labelled as a client, personal or demo project.',
   },
   services: {
-    title: 'Services',
-    heading: 'Services shaped around what you need',
+    title: 'Web Design & Development Services',
+    heading: 'Web design and development services',
     intro:
-      'Every project is scoped individually. Start with the overview, then jump to the details of any service. Not sure which fits? Describe your goal and we will work it out together.',
-    description: 'Website design, development, redesigns, responsive design, booking systems, custom web applications and maintenance.',
+      'Every project is scoped individually. Choose a service to see what it includes, how it works and related projects. Not sure which fits? Describe your goal and we will work it out together.',
+    description:
+      'Website design, development, redesigns, booking systems, custom web applications and maintenance, planned and built by Ernal Karce at EK Digital Studio.',
   },
   process: {
-    title: 'Development Process',
-    heading: 'How we work together',
+    title: 'Web Design & Development Process',
+    heading: 'My web design and development process',
     intro: 'A transparent, staged process: you always know what is happening, what comes next and what is expected from each side.',
-    description: 'How a project with EK Digital Studio works: consultation, planning, design approval, development, testing and launch.',
+    description:
+      'How a website project with EK Digital Studio works: consultation, written proposal, design approval, development, testing and launch.',
   },
   contact: {
-    title: 'Contact',
+    title: 'Start Your Website Project',
     heading: "Let's talk about your project",
     intro: 'Share a few details about what you are planning. The more context you give, the more useful my first reply will be.',
-    description: 'Start a project with EK Digital Studio. Tell me about your website or web application.',
+    description:
+      'Tell me about the website, booking system or web application you are planning, and I will reply with questions or suggested next steps.',
   },
   privacy: {
     title: 'Privacy Policy',
@@ -128,9 +130,123 @@ export const PAGE_SEO = {
   },
 } as const;
 
-export const privacyDescription = (websiteName: string) => `How ${websiteName} handles personal data submitted through this website.`;
-export const aboutDescription = (s: SeoSettings, profile: { short_intro?: string | null; professional_title?: string | null } | null, name: string) =>
-  profile?.short_intro || `About ${name}, ${profile?.professional_title || s.tagline}.`;
+export const privacyDescription = (studioName: string) => `How ${studioName} handles personal data submitted through this website.`;
+export const aboutTitle = (name: string) => `About ${name}, Web Developer`;
+export const aboutDescription = (s: SeoSettings, name: string) =>
+  `${name} is a web developer and the founder of ${s.studio_name}, designing and building modern, responsive websites and web applications.`;
+
+// ── Service landing pages (/services/<slug>) ────────────────────────
+//
+// The service texts (title, summary, description, benefits, what's included) are managed in the
+// admin. What the database does not model lives here: the search title and description of each
+// service page, the example projects it links to and its related services. Links are always
+// filtered against PUBLISHED services and projects before they are shown.
+
+/** Services merged into another one: never listed, no page; the URL redirects (public/_redirects). */
+export const MERGED_SERVICES: Readonly<Record<string, string>> = {
+  'responsive-web-design': 'website-design',
+};
+
+export const isServiceSlug = (slug: unknown): slug is string => typeof slug === 'string' && SLUG_RE.test(slug);
+/** A service that has its own page: a safe slug that has not been merged into another service. */
+export const isActiveService = (slug: unknown): slug is string => isServiceSlug(slug) && !Object.hasOwn(MERGED_SERVICES, slug);
+export const servicePath = (slug: string) => `/services/${slug}`;
+
+export interface ServicePageConfig {
+  /** Search title (the site suffix is appended). */
+  title: string;
+  description: string;
+  /** Example project slugs, in display order. */
+  projects: ReadonlyArray<string>;
+  /** Related service slugs, in display order. */
+  related: ReadonlyArray<string>;
+  /** This website itself is the example (portfolio websites). */
+  selfExample?: boolean;
+}
+
+export const SERVICE_PAGES: Readonly<Record<string, ServicePageConfig>> = {
+  'website-design': {
+    title: 'Website Design Services',
+    description:
+      'Custom website design: page structure, responsive desktop and mobile layouts, typography and an interactive prototype you approve before development.',
+    projects: ['shrek-s-bbq-premium-restaurant-website', 'elora-wedding', 'noir-lounge-shisha-bar'],
+    related: ['website-development', 'website-redesign', 'portfolio-website-design'],
+  },
+  'website-development': {
+    title: 'Website Development Services',
+    description:
+      'Website development with modern tools: responsive front-end builds, contact and enquiry forms, basic on-page SEO and content management where needed.',
+    projects: ['shrek-s-bbq-premium-restaurant-website', 'nexora-gaming-center', 'veloradrive-rent-a-car'],
+    related: ['website-design', 'booking-reservation-systems', 'website-maintenance'],
+  },
+  'website-redesign': {
+    title: 'Website Redesign Services',
+    description:
+      'Website redesign that starts with a review of your current site, plans the content and URL migration and sets up redirects for changed URLs.',
+    projects: [],
+    related: ['website-design', 'website-development', 'website-maintenance'],
+  },
+  'booking-reservation-systems': {
+    title: 'Online Booking & Reservation Systems',
+    description:
+      'Online booking systems for appointments, rentals and reservations: an availability calendar, validated booking forms and an admin view to manage bookings.',
+    projects: ['blackstyle-barbershop', 'veloradrive-rent-a-car', 'restaurant-premium-restaurant-website-reservation-system', 'noir-lounge-shisha-bar'],
+    related: ['custom-web-applications', 'website-development'],
+  },
+  'custom-web-applications': {
+    title: 'Custom Web Application Development',
+    description:
+      'Custom web applications shaped around your workflow: dashboards, client portals and data tools with user roles, delivered in clear, reviewable stages.',
+    projects: ['restaurant-premium-restaurant-website-reservation-system', 'veloradrive-rent-a-car'],
+    related: ['booking-reservation-systems', 'website-development'],
+  },
+  'website-maintenance': {
+    title: 'Website Maintenance Services',
+    description:
+      'Website maintenance after launch: dependency and security updates, content updates, bug fixes and performance checks, on terms agreed in advance.',
+    projects: [],
+    related: ['website-redesign', 'website-development'],
+  },
+  'portfolio-website-design': {
+    title: 'Portfolio Website Design',
+    description:
+      'Portfolio website design and development for freelancers and creatives: project galleries, individual project pages, a contact form and a responsive layout.',
+    projects: [],
+    related: ['website-design', 'website-development'],
+    selfExample: true,
+  },
+};
+
+const servicePageConfig = (slug: string): ServicePageConfig | undefined =>
+  Object.hasOwn(SERVICE_PAGES, slug) ? SERVICE_PAGES[slug] : undefined;
+
+/** Search title and description of a service page (a service added later in the admin uses its own texts). */
+export function serviceSeo(service: { slug: string; title: string; summary?: string | null }): { title: string; description: string } {
+  const c = servicePageConfig(service.slug);
+  return { title: c?.title ?? service.title, description: c?.description ?? service.summary ?? '' };
+}
+
+/** The configured example project slugs of a service (not yet checked against published projects). */
+export const serviceExampleSlugs = (slug: string): string[] => [...(servicePageConfig(slug)?.projects ?? [])];
+
+/** Published example projects of a service, in configured order. */
+export function serviceProjectSlugs(slug: string, publishedProjects: ReadonlyArray<string>): string[] {
+  return (servicePageConfig(slug)?.projects ?? []).filter((p) => publishedProjects.includes(p));
+}
+
+/** Published, active related services of a service, in configured order. */
+export function relatedServiceSlugs(slug: string, publishedServices: ReadonlyArray<string>): string[] {
+  return (servicePageConfig(slug)?.related ?? []).filter((s) => s !== slug && isActiveService(s) && publishedServices.includes(s));
+}
+
+/** Published, active services that list a project as an example (shown on the project page). */
+export function projectServiceSlugs(projectSlug: string, publishedServices: ReadonlyArray<string>): string[] {
+  return Object.entries(SERVICE_PAGES)
+    .filter(([slug, c]) => c.projects.includes(projectSlug) && isActiveService(slug) && publishedServices.includes(slug))
+    .map(([slug]) => slug);
+}
+
+export const isSelfExampleService = (slug: string): boolean => !!servicePageConfig(slug)?.selfExample;
 
 // ── URL helpers ─────────────────────────────────────────────────────
 
@@ -171,7 +287,7 @@ export function truncateDescription(text: string, max = 160): string {
 
 export interface MetaInput {
   path: string;
-  /** Page title without the site name (omit on the home page). */
+  /** Page title without the studio name, which is appended (omit on the home page). */
   title?: string;
   description?: string | null;
   /** Absolute image URL (resolve storage paths with mediaPublicUrl first). */
@@ -199,7 +315,7 @@ export function buildMeta(input: MetaInput, s: SeoSettings, origin: string, site
   const siteTitle = s.seo_title || `${s.website_name} — ${s.studio_name}`;
   const image = input.image || siteImage || defaultShareImage(origin);
   return {
-    title: input.title ? `${input.title} — ${s.website_name}` : siteTitle,
+    title: input.title ? `${input.title} — ${s.studio_name}` : siteTitle,
     description: truncateDescription(input.description || s.seo_description || s.description),
     canonical: canonicalUrl(origin, input.path),
     robots: input.noindex ? 'noindex, nofollow' : 'index, follow',
@@ -247,7 +363,8 @@ export function renderHeadTags(m: PageMeta): string {
 //
 //   /                  WebSite + Organization (full), Person (stub)
 //   /about             Person (full), Organization (stub)
-//   /services          one Service per published service, Organization (stub)
+//   /services          ItemList linking to the service pages (no Service entities)
+//   /services/<slug>   Service + BreadcrumbList, Organization (stub)
 //   /projects/<slug>   CreativeWork + BreadcrumbList, Person (stub)
 //
 // Only real, public data (Site Settings, the public profile, published services and projects).
@@ -303,7 +420,9 @@ export const jsonLdIds = (origin: string) => {
     website: `${o}/#website`,
     organization: `${o}/#organization`,
     person: `${o}/about#person`,
-    service: (slug: string) => `${o}/services#${slug}`,
+    serviceList: `${o}/services#list`,
+    service: (slug: string) => `${o}/services/${slug}#service`,
+    serviceBreadcrumb: (slug: string) => `${o}/services/${slug}#breadcrumb`,
     work: (slug: string) => `${o}/projects/${slug}#work`,
     breadcrumb: (slug: string) => `${o}/projects/${slug}#breadcrumb`,
   };
@@ -407,23 +526,45 @@ export function aboutJsonLd(ctx: StructuredDataContext): JsonLdNode {
   ]);
 }
 
-/** Services page: one Service per published service (anchored at /services#<slug>). */
+const breadcrumbList = (ctx: StructuredDataContext, id: string, trail: ReadonlyArray<[string, string]>): JsonLdNode => ({
+  '@type': 'BreadcrumbList',
+  '@id': id,
+  itemListElement: trail.map(([name, path], i) => ({ '@type': 'ListItem', position: i + 1, name, item: canonicalUrl(ctx.origin, path) })),
+});
+
+/**
+ * Services overview: a list of links to the service pages. Each Service is described only on its
+ * own page, so the overview does not repeat (or contradict) them.
+ */
 export function servicesJsonLd(ctx: StructuredDataContext, services: ReadonlyArray<StructuredService>): JsonLdNode | null {
-  const id = jsonLdIds(ctx.origin);
   const seen = new Set<string>();
-  const nodes = services
-    .filter((s) => typeof s.slug === 'string' && SLUG_RE.test(s.slug) && text(s.title) && !seen.has(s.slug) && seen.add(s.slug))
-    .map((s) =>
-      compact({
-        '@type': 'Service',
-        '@id': id.service(s.slug),
-        url: `${canonicalUrl(ctx.origin, '/services')}#${s.slug}`,
-        name: text(s.title),
-        description: text(s.summary),
-        provider: { '@id': id.organization },
-      }),
-    );
-  return nodes.length ? graph([...nodes, organizationStub(ctx)]) : null;
+  const items = services
+    .filter((s) => isActiveService(s.slug) && text(s.title) && !seen.has(s.slug) && seen.add(s.slug))
+    .map((s, i) => ({ '@type': 'ListItem', position: i + 1, name: text(s.title), url: canonicalUrl(ctx.origin, servicePath(s.slug)) }));
+  return items.length ? graph([{ '@type': 'ItemList', '@id': jsonLdIds(ctx.origin).serviceList, name: PAGE_SEO.services.heading, itemListElement: items }]) : null;
+}
+
+/** Service page: the Service (provided by the studio) and its breadcrumb trail. */
+export function serviceJsonLd(ctx: StructuredDataContext, service: StructuredService): JsonLdNode | null {
+  if (!isActiveService(service.slug) || !text(service.title)) return null;
+  const id = jsonLdIds(ctx.origin);
+  const path = servicePath(service.slug);
+  return graph([
+    compact({
+      '@type': 'Service',
+      '@id': id.service(service.slug),
+      url: canonicalUrl(ctx.origin, path),
+      name: text(service.title),
+      description: text(service.summary),
+      provider: { '@id': id.organization },
+    }),
+    breadcrumbList(ctx, id.serviceBreadcrumb(service.slug), [
+      ['Home', '/'],
+      ['Services', '/services'],
+      [text(service.title) as string, path],
+    ]),
+    organizationStub(ctx),
+  ]);
 }
 
 /**
@@ -451,15 +592,11 @@ export function projectJsonLd(ctx: StructuredDataContext, project: StructuredPro
       disambiguatingDescription: Object.hasOwn(PROJECT_TYPE_HINTS, kind) ? PROJECT_TYPE_HINTS[kind] : undefined,
       creator: { '@id': id.person },
     }),
-    {
-      '@type': 'BreadcrumbList',
-      '@id': id.breadcrumb(project.slug),
-      itemListElement: [
-        { '@type': 'ListItem', position: 1, name: 'Home', item: canonicalUrl(ctx.origin, '/') },
-        { '@type': 'ListItem', position: 2, name: PAGE_SEO.projects.title, item: canonicalUrl(ctx.origin, '/projects') },
-        { '@type': 'ListItem', position: 3, name: text(project.title), item: url },
-      ],
-    },
+    breadcrumbList(ctx, id.breadcrumb(project.slug), [
+      ['Home', '/'],
+      ['Projects', '/projects'],
+      [text(project.title) as string, `/projects/${project.slug}`],
+    ]),
     personStub(ctx),
   ]);
 }

@@ -10,6 +10,10 @@
 /moderator/*      /app.html   200
 /questionnaire    /app.html   200
 
+# Merged services: "Responsive Web Design" is now part of "Website Design" (MERGED_SERVICES in
+# src/lib/seo.ts). Permanent redirect, so links and search results move to the new page.
+/services/responsive-web-design   /services/website-design   301
+
 # No trailing-slash redirects: Netlify matches every rule with and without a trailing slash,
 # so "/about/ /about 301" would also match /about and redirect it to itself (a loop).
 # /about and /about/ are both served by the generated rewrite; the page's canonical URL

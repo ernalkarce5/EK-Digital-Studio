@@ -14,7 +14,7 @@ export default function ProcessPage() {
         eyebrow="Process"
         title={
           <>
-            How we <em>work together</em>
+            My web design and <em>development process</em>
           </>
         }
         description={PAGE_SEO.process.intro}

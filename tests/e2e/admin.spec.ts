@@ -207,8 +207,11 @@ test.describe('Admin dashboard & content management', () => {
 
     const pub = await page.context().newPage();
     await pub.goto('/services');
-    await expect(pub.locator('[data-service]')).toHaveCount(6);
+    // 7 published in the mock, minus the merged Responsive Web Design, minus the one just unpublished.
+    await expect(pub.locator('[data-service]')).toHaveCount(5);
     await expect(pub.locator('#website-maintenance')).toHaveCount(0);
+    await pub.goto('/services/website-maintenance');
+    await expect(pub.getByRole('heading', { name: 'This page could not be found' })).toBeVisible();
     await pub.close();
   });
 
